@@ -3,6 +3,9 @@ import { getJson, num, obj, str } from './api-common';
 
 const PAGE_SIZE = 100;
 
+/** Drop the fuel wording Auto.dev appends, e.g. "2.0L 4Cyl regular unleaded". */
+const shortEngine = (s: string | null) => s?.replace(/\s+(regular|premium|intermediate) unleaded.*$/i, '') ?? null;
+
 /** Auto.dev listings API: official, key required (AUTODEV_API_KEY). https://docs.auto.dev */
 export function parseAutoDevListing(raw: unknown): ScrapedListing | null {
   const r = obj(raw);
@@ -21,7 +24,7 @@ export function parseAutoDevListing(raw: unknown): ScrapedListing | null {
     trim: str(vehicle.trim), bodyStyle: str(vehicle.bodyStyle) ?? str(vehicle.type),
     exteriorColor: str(vehicle.exteriorColor), interiorColor: str(vehicle.interiorColor),
     mileage: num(retail.miles), price, titleStatus: null,
-    transmission: str(vehicle.transmission), engine: str(vehicle.engine),
+    transmission: str(vehicle.transmission), engine: shortEngine(str(vehicle.engine)),
     drivetrain: str(vehicle.drivetrain), fuelType: str(vehicle.fuel), mpgCity: null, mpgHighway: null,
     dealerName: str(retail.dealer), dealerCity: str(retail.city), dealerState: str(retail.state), dealerZip: str(retail.zip),
     listingUrl, imageUrl: str(retail.primaryImage), daysOnMarket: null,
@@ -33,6 +36,8 @@ export class AutoDevSource {
 
   async scrape(opts: ScraperOptions): Promise<ScrapedListing[]> {
     const out: ScrapedListing[] = [];
+    // Plans can return fewer than PAGE_SIZE per page, so compare with the first page instead.
+    let pageLength = 0;
     for (let page = 1; page <= (opts.maxPages ?? 3); page++) {
       const params = new URLSearchParams({
         zip: opts.zipCode, distance: String(opts.radius ?? 100),
@@ -42,7 +47,8 @@ export class AutoDevSource {
       const data = await getJson(`https://api.auto.dev/listings?${params}`, { Authorization: `Bearer ${this.apiKey}` }, 'Auto.dev');
       const rows = Array.isArray(data.data) ? data.data : [];
       out.push(...rows.map(parseAutoDevListing).filter((l): l is ScrapedListing => l !== null));
-      if (rows.length < PAGE_SIZE) break;
+      pageLength ||= rows.length;
+      if (!rows.length || rows.length < pageLength) break;
     }
     return out;
   }
