@@ -31,24 +31,30 @@ export function parseAutoDevListing(raw: unknown): ScrapedListing | null {
   };
 }
 
+/**
+ * Results come back clustered by make, so one broad query can return only one or two.
+ * Ask for each group separately: one API call each.
+ */
+const MAKE_GROUPS = ['Toyota', 'Honda', 'Mazda', 'Hyundai,Kia', 'Subaru,Nissan,Ford,Chevrolet'];
+
+/** Lower "prices" on dealer sites are usually down payments. */
+const MIN_PRICE = 2000;
+
 export class AutoDevSource {
   constructor(private apiKey: string) {}
 
   async scrape(opts: ScraperOptions): Promise<ScrapedListing[]> {
     const out: ScrapedListing[] = [];
-    // Plans can return fewer than PAGE_SIZE per page, so compare with the first page instead.
-    let pageLength = 0;
-    for (let page = 1; page <= (opts.maxPages ?? 3); page++) {
+    for (const makes of MAKE_GROUPS.slice(0, opts.maxPages ?? MAKE_GROUPS.length)) {
       const params = new URLSearchParams({
         zip: opts.zipCode, distance: String(opts.radius ?? 100),
-        'retailListing.price': `1-${opts.maxPrice ?? 15000}`,
-        limit: String(PAGE_SIZE), page: String(page),
+        'vehicle.make': makes, sort: 'updatedAt.desc',
+        'retailListing.price': `${MIN_PRICE}-${opts.maxPrice ?? 15000}`,
+        limit: String(PAGE_SIZE),
       });
       const data = await getJson(`https://api.auto.dev/listings?${params}`, { Authorization: `Bearer ${this.apiKey}` }, 'Auto.dev');
       const rows = Array.isArray(data.data) ? data.data : [];
       out.push(...rows.map(parseAutoDevListing).filter((l): l is ScrapedListing => l !== null));
-      pageLength ||= rows.length;
-      if (!rows.length || rows.length < pageLength) break;
     }
     return out;
   }
