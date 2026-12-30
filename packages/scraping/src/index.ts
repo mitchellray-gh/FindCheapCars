@@ -8,6 +8,6 @@ export { withPage, createStealthContext } from './utils/browser';
 export { AutoDevSource, parseAutoDevListing } from './sources/autodev';
 export { MarketCheckSource, parseMarketCheckListing } from './sources/marketcheck';
 export { EbayMotorsSource, parseEbayItem, parseVehicleTitle } from './sources/ebay';
-export { getComplaints } from './sources/nhtsa';
+export { getComplaints, getNhtsaModelNames, matchNhtsaNames } from './sources/nhtsa';
 export type { NhtsaComplaint } from './sources/nhtsa';
 export type { NhtsaRecall } from './types';

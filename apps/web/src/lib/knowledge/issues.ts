@@ -161,7 +161,7 @@ export const KNOWN_ISSUES: KnownIssue[] = [
     whatHappens: 'Early 2.0L and 2.5L FB engines can burn oil between changes. Subaru settled a class action and extended the warranty to 8 years or 100,000 miles.',
     warningSigns: ['Low-oil light between changes', 'Oil topped up often'],
     beforeYouBuy: 'Check the dipstick and ask for oil-consumption test results or engine repair records.',
-    vehicles: [v('Subaru', 'Forester', 2011, 2015), v('Subaru', ['Legacy', 'Outback'], 2013, 2014), v('Subaru', 'Impreza', 2012, 2013), v('Subaru', ['Crosstrek', 'XV Crosstrek'], 2013, 2013)], displacements: [2.0, 2.5],
+    vehicles: [v('Subaru', 'Forester', 2011, 2014), v('Subaru', ['Legacy', 'Outback'], 2013, 2013), v('Subaru', 'Impreza', 2012, 2013), v('Subaru', ['Crosstrek', 'XV Crosstrek'], 2013, 2013)], displacements: [2.0, 2.5],
     source: { label: 'CarComplaints.com', url: 'https://carcomplaints.com/news/2016/subaru-oil-consumption-lawsuit.shtml' },
   },
   {
@@ -206,7 +206,7 @@ export const KNOWN_ISSUES: KnownIssue[] = [
     whatHappens: 'Plastic timing chain guides can become brittle and break, which can destroy the engine. BMW settled a class action over it.',
     warningSigns: ['Whine that rises with engine speed', 'Plastic bits in the oil pan', 'Rattle at startup'],
     beforeYouBuy: 'Ask for proof the timing chain and guides were replaced. Without it, budget for the job or walk away.',
-    vehicles: [v('BMW', 'X1', 2012, 2015), v('BMW', 'X3', 2013, 2015), v('BMW', ['3 Series', '328i', '320i'], 2012, 2015), v('BMW', ['2 Series', '228i'], 2014, 2015)], displacements: [2.0],
+    vehicles: [v('BMW', 'X1', 2012, 2015), v('BMW', 'X3', 2013, 2015), v('BMW', ['3 Series', '328i', '320i'], 2012, 2015), v('BMW', ['2 Series', '228i'], 2014, 2015), v('BMW', ['4 Series', '428i'], 2014, 2015), v('BMW', ['5 Series', '528i'], 2012, 2015), v('BMW', 'X4', 2015, 2015)], displacements: [2.0],
     source: { label: 'CarComplaints.com', url: 'https://carcomplaints.com/news/2020/bmw-timing-chain-lawsuit-settlement-reached.shtml' },
   },
   {
@@ -224,8 +224,8 @@ export const KNOWN_ISSUES: KnownIssue[] = [
     whatHappens: 'If the tensioner fails, the chain can jump and destroy the engine. Volkswagen settled a class action over it.',
     warningSigns: ['Rattle on cold start', 'Check-engine light for cam timing'],
     beforeYouBuy: 'Ask for proof the updated tensioner is installed.',
-    vehicles: [v('Volkswagen', ['GTI', 'Golf GTI'], 2008, 2012), v('Volkswagen', 'Tiguan', 2009, 2013), v('Volkswagen', 'Passat', 2008, 2010), v('Volkswagen', 'Jetta', 2008, 2014)], displacements: [2.0], turboOnly: true,
-    source: { label: 'CarComplaints.com', url: 'https://www.CarComplaints.com/news/2016/volkswagen-timing-chain-tensioner-lawsuit.shtml' },
+    vehicles: [v('Volkswagen', ['GTI', 'Golf GTI'], 2008, 2012), v('Volkswagen', ['Tiguan', 'Passat', 'Jetta', 'Eos'], 2008, 2012), v('Volkswagen', 'CC', 2009, 2013), v('Volkswagen', 'Beetle', 2012, 2012), v('Audi', ['A3', 'A4', 'A5', 'TT'], 2008, 2012), v('Audi', 'Q5', 2009, 2012), v('Audi', 'A6', 2010, 2012)], displacements: [2.0], turboOnly: true,
+    source: { label: 'CarComplaints.com', url: 'https://www.carcomplaints.com/news/2016/volkswagen-timing-chain-tensioner-lawsuit.shtml' },
   },
   {
     id: 'pentastar-head', component: 'Engine', severity: 'moderate', evidence: 'documented',

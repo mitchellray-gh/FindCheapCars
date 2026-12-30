@@ -91,7 +91,16 @@ export function issuePenalty(issues: MatchedIssue[]): number {
   return Math.min(30, total);
 }
 
+/** VIN decoding returns makes in capitals: "HYUNDAI" becomes "Hyundai", while "BMW" stays as it is. */
+export function displayMake(make: string): string {
+  if (make !== make.toUpperCase() || ['BMW', 'GMC', 'MINI'].includes(make)) return make;
+  return make.toLowerCase().replace(/(^|[\s-])[a-z]/g, (c) => c.toUpperCase());
+}
+
 export function carComplaintsUrl(make: string, model: string, year?: number): string {
   const part = (s: string) => encodeURIComponent(s.trim().replace(/\s+/g, '_'));
+  // The site is case sensitive, and lists BMWs by number ("328") rather than by series.
+  make = displayMake(make);
+  if (/^\d[\s-]*series$/i.test(model.trim())) return `https://www.carcomplaints.com/${part(make)}/`;
   return `https://www.carcomplaints.com/${part(make)}/${part(model)}/${year ? `${year}/` : ''}`;
 }

@@ -156,6 +156,7 @@ export class CarGurusScraper {
       data = (await response.json()) as Record<string, unknown>;
     } else {
       const text = await response.text();
+      if (/<html/i.test(text)) throw new Error('CarGurus asked for a bot check');
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (!jsonMatch) {
         throw new Error('Could not parse CarGurus response as JSON');

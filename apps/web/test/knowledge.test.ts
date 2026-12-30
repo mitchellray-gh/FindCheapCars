@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { issuePenalty, matchIssues, modelMatches, parseDisplacement, riskLevel } from '../src/lib/knowledge/match';
+import { carComplaintsUrl, issuePenalty, matchIssues, modelMatches, parseDisplacement, riskLevel } from '../src/lib/knowledge/match';
 import { KNOWN_ISSUES } from '../src/lib/knowledge/issues';
 import { lookupBaseRating } from '../src/lib/knowledge/ratings';
 
@@ -64,4 +64,10 @@ test('every issue has a source, checks and valid years', () => {
     assert.ok(i.warningSigns.length && i.beforeYouBuy, i.id);
     for (const r of i.vehicles) assert.ok(r.from <= r.to, i.id);
   }
+});
+
+test('CarComplaints links use the names that site uses', () => {
+  assert.equal(carComplaintsUrl('HYUNDAI', 'Sonata', 2013), 'https://www.carcomplaints.com/Hyundai/Sonata/2013/');
+  assert.equal(carComplaintsUrl('MERCEDES-BENZ', 'C300', 2013), 'https://www.carcomplaints.com/Mercedes-Benz/C300/2013/');
+  assert.equal(carComplaintsUrl('BMW', '3 Series', 2013), 'https://www.carcomplaints.com/BMW/');
 });

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { getComplaints, getRecalls } from '@auto-find/scraping';
+import { getComplaints, getNhtsaModelNames, getRecalls, matchNhtsaNames } from '@auto-find/scraping';
 import { getDb } from './client';
 import { nhtsaCache } from './schema';
 import { carComplaintsUrl, matchIssues, riskLevel, type VehicleQuery } from '../knowledge/match';
@@ -14,6 +14,8 @@ export interface NhtsaReport {
   byComponent: Array<{ component: string; count: number }>;
   samples: Array<{ component: string; date: string; summary: string }>;
   recalls: Array<{ id: string; summary: string; remedy: string }>;
+  /** NHTSA's own names for this car, when they differ from ours. */
+  filedAs: string[];
 }
 
 const LABELS: Array<[RegExp, string]> = [
@@ -24,6 +26,23 @@ const LABELS: Array<[RegExp, string]> = [
 ];
 export const componentLabel = (raw: string) => LABELS.find(([re]) => re.test(raw.toUpperCase()))?.[1] ?? 'Other';
 
+const MAX_NAMES = 12;
+
+/** Look the car up by name, then by NHTSA's own names for it if that finds nothing. */
+async function lookUp(q: Pick<VehicleQuery, 'make' | 'model' | 'year'>) {
+  const [complaints, recalls] = await Promise.all([getComplaints(q.make, q.model, q.year), getRecalls(q.make, q.model, q.year)]);
+  if (complaints.length) return { complaints, recalls, filedAs: [] };
+
+  const filedAs = matchNhtsaNames(q.make, q.model, await getNhtsaModelNames(q.make, q.year)).slice(0, MAX_NAMES);
+  const found = await Promise.all(filedAs.map((name) => Promise.all([getComplaints(q.make, name, q.year), getRecalls(q.make, name, q.year)])));
+  // The same report can be filed under several names.
+  return {
+    complaints: [...new Map(found.flatMap(([c]) => c).map((c) => [c.id, c])).values()],
+    recalls: [...new Map([...recalls, ...found.flatMap(([, r]) => r)].map((r) => [r.NHTSACampaignNumber, r])).values()],
+    filedAs,
+  };
+}
+
 /** NHTSA complaints and recalls, cached for 30 days. Null means NHTSA could not be reached. */
 export async function getNhtsaReport(q: Pick<VehicleQuery, 'make' | 'model' | 'year'>): Promise<NhtsaReport | null> {
   const db = getDb();
@@ -32,7 +51,7 @@ export async function getNhtsaReport(q: Pick<VehicleQuery, 'make' | 'model' | 'y
   if (cached && Date.now() - cached.fetchedAt < CACHE_MS) return JSON.parse(cached.data);
 
   try {
-    const [complaints, recalls] = await Promise.all([getComplaints(q.make, q.model, q.year), getRecalls(q.make, q.model, q.year)]);
+    const { complaints, recalls, filedAs } = await lookUp(q);
     const counts = new Map<string, number>();
     for (const c of complaints) {
       for (const label of new Set(c.components.map(componentLabel))) counts.set(label, (counts.get(label) ?? 0) + 1);
@@ -46,6 +65,7 @@ export async function getNhtsaReport(q: Pick<VehicleQuery, 'make' | 'model' | 'y
       byComponent,
       samples: powertrain.slice(0, 5).map((c) => ({ component: componentLabel(c.components[0]), date: c.date, summary: c.summary.slice(0, 400) })),
       recalls: recalls.map((r) => ({ id: r.NHTSACampaignNumber, summary: r.Summary, remedy: r.Remedy })),
+      filedAs,
     };
     const row = { data: JSON.stringify(report), fetchedAt: Date.now() };
     await db.insert(nhtsaCache).values({ key, ...row }).onConflictDoUpdate({ target: nhtsaCache.key, set: row });

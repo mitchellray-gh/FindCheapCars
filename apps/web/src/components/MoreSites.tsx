@@ -15,7 +15,7 @@ export default function MoreSites({ make, model, maxPrice }: { make?: string; mo
   return (
     <section className="card p-5">
       <h2 className="text-lg font-semibold text-white">Search more sites</h2>
-      <p className="text-sm text-slate-400 mt-1">Opens each site with a search for {what}{maxPrice ? ` under $${maxPrice.toLocaleString()}` : ''}. Found one you like? Run it through <a href="/check" className="text-blue-400 hover:text-blue-300">Check a car</a>.</p>
+      <p className="text-sm text-slate-400 mt-1">Opens each site with a search for {what}{maxPrice ? ` under $${maxPrice.toLocaleString()}` : ''}, as far as the site allows. Found one you like? Run it through <a href="/check" className="text-blue-400 hover:text-blue-300">Check a car</a>.</p>
       <div className="grid grid-cols-2 gap-3 mt-4 max-w-md">
         <label className="text-sm text-slate-300">ZIP code
           <input className="input-field mt-1" inputMode="numeric" value={zip} onChange={(e) => { const z = e.target.value.replace(/\D/g, '').slice(0, 5); setZip(z); save('autofind:zip', z); }} />

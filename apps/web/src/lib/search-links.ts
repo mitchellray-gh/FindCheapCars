@@ -29,12 +29,13 @@ export function buildSearchLinks({ make = '', model = '', maxPrice, zip, craigsl
   const links: SearchLink[] = [
     { name: 'AutoTempest', note: 'Searches many sites at once', url: withParams('https://www.autotempest.com/results', { make: mk.replace(/-/g, ''), model: md.replace(/-/g, ''), zip, radius: zip ? 100 : undefined, maxprice: maxPrice }) },
     { name: 'Facebook Marketplace', note: 'Private sellers, often the cheapest', url: withParams('https://www.facebook.com/marketplace/search/', { query: words || 'used car', maxPrice }) },
+    { name: 'CarGurus', note: 'Rates each price. Pick the car on the site', url: withParams('https://www.cargurus.com/Cars/inventorylisting/viewDetailsFilterViewInventoryListing.action', { zip, maxPrice }) },
     { name: 'eBay Motors', note: 'Dealers and private sellers', url: withParams('https://www.ebay.com/sch/6001/i.html', { _nkw: words, _udhi: maxPrice, _stpos: zip, _sadis: zip ? 100 : undefined }) },
     { name: 'Cars.com', note: 'Dealers', url: withParams('https://www.cars.com/shopping/results/', { stock_type: 'used', 'makes[]': mk.replace(/-/g, '_'), 'models[]': md ? `${mk.replace(/-/g, '_')}-${md.replace(/-/g, '_')}` : undefined, list_price_max: maxPrice, maximum_distance: zip ? 100 : undefined, zip }) },
     { name: 'AutoTrader', note: 'Dealers and private sellers', url: withParams(`https://www.autotrader.com/cars-for-sale/used-cars${path ? `/${path}` : ''}`, { maxPrice, zip }) },
-    { name: 'TrueCar', note: 'Dealers, with price ratings', url: `https://www.truecar.com/used-cars-for-sale/listings/${path ? `${path}/` : ''}` },
-    { name: 'Carvana', note: 'Delivery and 7-day returns', url: `https://www.carvana.com/cars${mk ? `/${[mk, md].filter(Boolean).join('-')}` : ''}` },
-    { name: 'CarMax', note: 'Fixed prices', url: `https://www.carmax.com/cars${path ? `/${path}` : ''}` },
+    { name: 'TrueCar', note: 'Dealers. Set your price on the site', url: `https://www.truecar.com/used-cars-for-sale/listings/${path ? `${path}/` : ''}` },
+    { name: 'Carvana', note: 'Delivered to you. Set your price on the site', url: `https://www.carvana.com/cars${mk ? `/${[mk, md].filter(Boolean).join('-')}` : ''}` },
+    { name: 'CarMax', note: 'Fixed prices. Set your budget on the site', url: `https://www.carmax.com/cars${path ? `/${path}` : ''}` },
   ];
   if (city) {
     links.splice(2, 0, { name: 'Craigslist', note: 'Private sellers, watch for scams', url: withParams(`https://${city}.craigslist.org/search/cta`, { query: words, max_price: maxPrice, postal: zip, search_distance: zip ? 100 : undefined }) });

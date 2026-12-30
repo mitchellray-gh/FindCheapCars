@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
   const scored = await rescoreAll();
   const allFailed = perSource.every((s) => s.error);
   return NextResponse.json(
-    { ...totals, scored, perSource, ...(allFailed ? { error: perSource.map((s) => `${s.label}: ${s.error}`).join('. ') } : {}) },
+    { ...totals, scored, perSource, ...(allFailed ? { error: perSource.length === 1 ? perSource[0].error : 'None of the sites could be searched from here.' } : {}) },
     { status: allFailed ? 502 : 200 },
   );
 }

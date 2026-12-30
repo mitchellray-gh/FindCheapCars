@@ -40,7 +40,8 @@ export async function triggerScrape(params: {
     body: JSON.stringify(params),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || 'Scrape failed');
+  // When every site failed, the reply still says why for each one.
+  if (!res.ok && !data?.perSource) throw new Error(data?.error || 'Scrape failed');
   return data;
 }
 

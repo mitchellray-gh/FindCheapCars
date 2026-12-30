@@ -3,6 +3,9 @@ import type { NhtsaDecodedVin, NhtsaRecall } from '../types';
 const VIN_API_BASE = 'https://vpic.nhtsa.dot.gov/api/vehicles/decodevinvalues';
 const RECALL_API_BASE = 'https://api.nhtsa.gov/recalls/recallsByVehicle';
 
+/** NHTSA answers 400 with an empty result list when it has nothing under that model name. */
+const NO_MATCH_STATUS = 400;
+
 const vinCache = new Map<string, NhtsaDecodedVin>();
 const recallCache = new Map<string, NhtsaRecall[]>();
 
@@ -87,7 +90,7 @@ export async function getRecalls(
     signal: AbortSignal.timeout(12000),
   });
 
-  if (!response.ok) {
+  if (!response.ok && response.status !== NO_MATCH_STATUS) {
     throw new Error(`NHTSA Recall API returned ${response.status}`);
   }
 
@@ -150,7 +153,7 @@ export async function getComplaints(make: string, model: string, modelYear: numb
   const response = await fetch(`https://api.nhtsa.gov/complaints/complaintsByVehicle?${params}`, {
     headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000),
   });
-  if (!response.ok) throw new Error(`NHTSA complaints API returned ${response.status}`);
+  if (!response.ok && response.status !== NO_MATCH_STATUS) throw new Error(`NHTSA complaints API returned ${response.status}`);
   const data = (await response.json()) as { results?: Array<Record<string, unknown>> };
   return (data.results ?? []).map((r) => ({
     id: String(r.odiNumber ?? ''),
@@ -160,4 +163,40 @@ export async function getComplaints(make: string, model: string, modelYear: numb
     crash: r.crash === true,
     fire: r.fire === true,
   }));
+}
+
+/** Every model name NHTSA has complaints under for a make and year, e.g. "328I", "ES350". */
+export async function getNhtsaModelNames(make: string, modelYear: number): Promise<string[]> {
+  const params = new URLSearchParams({ make, modelYear: String(modelYear), issueType: 'c', max: '500', offset: '0' });
+  const response = await fetch(`https://api.nhtsa.gov/products/vehicle/models?${params}`, {
+    headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok && response.status !== NO_MATCH_STATUS) throw new Error(`NHTSA models API returned ${response.status}`);
+  const data = (await response.json()) as { results?: Array<{ model?: string }> };
+  return [...new Set((data.results ?? []).map((r) => String(r.model ?? '')).filter(Boolean))];
+}
+
+/** Pick the NHTSA names that mean the same car: "ES 350" is "ES350", "3 Series" is "328I", "335I" and so on. */
+export function matchNhtsaNames(make: string, model: string, names: string[]): string[] {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const wanted = norm(model);
+  if (!wanted) return [];
+  const exact = names.filter((n) => norm(n) === wanted || norm(n) === norm(make) + wanted);
+  if (exact.length) return exact;
+
+  const series = model.match(/^\s*([1-8])[\s-]*series/i);
+  if (series) return names.filter((n) => new RegExp(`^${series[1]}\\d\\d`).test(n));
+
+  const benz = /^mercedes/i.test(make) && model.match(/^\s*([a-z]{1,3})[\s-]?\d{2,3}/i);
+  if (benz) return names.filter((n) => norm(n) === `${benz[1].toLowerCase()}class`);
+
+  // "IS250/350" covers both IS 250 and IS 350. A longer number is a different car.
+  return names.filter((n) => {
+    const [first, ...rest] = n.split('/');
+    const letters = first.match(/^[a-z]+/i)?.[0] ?? '';
+    return [first, ...rest.map((r) => (/^\d/.test(r) ? letters + r : r))].some((part) => {
+      const p = norm(part);
+      return p === wanted || (/\d/.test(wanted) && p.startsWith(wanted) && !/\d/.test(p[wanted.length] ?? ''));
+    });
+  });
 }

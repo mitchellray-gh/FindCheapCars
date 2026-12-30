@@ -41,7 +41,7 @@ export default function UpdateListings({ onComplete }: { onComplete: () => void 
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-          <form onSubmit={run} className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] card p-4 z-30 space-y-3">
+          <form onSubmit={run} className="fixed inset-x-4 bottom-4 max-h-[85vh] overflow-y-auto sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:mt-2 sm:w-80 card p-4 z-30 space-y-3">
             <label className="block text-sm text-slate-300">ZIP code
               <input value={zipCode} inputMode="numeric" className="input-field mt-1" onChange={(e) => setZipCode(e.target.value.replace(/\D/g, '').slice(0, 5))} />
             </label>
@@ -58,8 +58,9 @@ export default function UpdateListings({ onComplete }: { onComplete: () => void 
             <div aria-live="polite" className="space-y-1 text-sm">
               {loading && <p className="text-slate-400">This can take a minute or more.</p>}
               {error && <p className="text-red-400">{error}</p>}
-              {result && <p className="text-emerald-300">Found {result.found} cars, {result.new} new.</p>}
-              {result?.perSource.filter((s) => s.error).map((s) => <p key={s.source} className="text-amber-300">{s.label}: {s.error}</p>)}
+              {result && result.perSource.every((s) => s.error) && <p className="text-red-400">No site could be searched. Try “Search more sites” on the main page.</p>}
+              {result?.perSource.some((s) => !s.error) && <p className="text-emerald-300">Found {result.found} cars, {result.new} new.</p>}
+              {result?.perSource.filter((s) => s.error).map((s) => <p key={s.source} className="text-amber-300">{s.error!.startsWith(s.label) ? s.error : `${s.label}: ${s.error}`}</p>)}
             </div>
             {notReady.length > 0 && (
               <details className="text-xs text-slate-400">

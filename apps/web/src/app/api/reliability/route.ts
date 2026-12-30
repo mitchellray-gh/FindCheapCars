@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildEngineFromVin, buildTransmissionFromVin, decodeVin } from '@auto-find/scraping';
 import { getReliabilityReport } from '@/lib/db/reliability-service';
+import { displayMake } from '@/lib/knowledge/match';
 
 export const maxDuration = 60;
 
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
     if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return NextResponse.json({ error: 'A VIN has 17 letters and numbers (never I, O or Q).' }, { status: 400 });
     try {
       const d = await decodeVin(vin);
-      make = d.make; model = d.model; year = d.modelYear;
+      make = displayMake(d.make); model = d.model; year = d.modelYear;
       engine = buildEngineFromVin(d);
       transmission = buildTransmissionFromVin(d);
     } catch {

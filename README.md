@@ -16,7 +16,7 @@ Finds affordable used cars across several sites, scores them for reliability and
 
 | Site | Needs | Notes |
 |---|---|---|
-| CarGurus, CarMax, AutoTrader | Nothing | Unofficial endpoints, so they can break or block servers |
+| CarGurus, CarMax, AutoTrader | Nothing | Unofficial endpoints, so they can break or block you. CarGurus has been answering with a bot check |
 | Cars.com | A local browser | Works only when the app runs on your computer, not on Vercel |
 | Auto.dev | `AUTODEV_API_KEY` | Official API, dealer listings |
 | MarketCheck | `MARKETCHECK_API_KEY` | Official API, dealer listings |
@@ -73,12 +73,12 @@ auto-find/
 │       │   └── lib/
 │       │       ├── db/           # Schema, client, services
 │       │       └── scoring/      # Reliability + value scoring
-│       └── next.config.ts
+│       ├── next.config.ts
+│       └── vercel.json       # Vercel build settings
 ├── packages/
 │   ├── shared/           # TypeScript type definitions
 │   ├── db/               # Drizzle schema + seed data
 │   └── scraping/         # CarGurus, Cars.com, AutoTrader scrapers
-├── vercel.json
 └── turbo.json
 ```
 
@@ -120,7 +120,7 @@ Open [http://localhost:3000](http://localhost:3000).
 The dashboard starts empty. Trigger a scrape via the API:
 
 ```bash
-# CarGurus (JSON API, fastest)
+# One source
 curl -X POST http://localhost:3000/api/scrape \
   -H "Content-Type: application/json" \
   -d '{"source":"cargurus","zipCode":"60601","maxPages":10,"maxPrice":15000}'

@@ -97,6 +97,8 @@ export default function ReliabilityReport({ vin, make, model, year, engine, tran
             )}
           </>
         )}
+        {!!nhtsa?.filedAs.length && <p className="text-xs text-slate-400 mt-3">NHTSA files this car as {nhtsa.filedAs.join(', ')}.</p>}
+        {nhtsa && nhtsa.recalls.length === 0 && <p className="text-sm text-slate-300 mt-3">NHTSA returned no recalls for this model name. Check the VIN below to be sure.</p>}
         {nhtsa && nhtsa.recalls.length > 0 && (
           <details className="mt-4 text-sm"><summary className="cursor-pointer text-blue-400">{nhtsa.recalls.length} safety {nhtsa.recalls.length === 1 ? 'recall' : 'recalls'} (repairs are free at a dealer)</summary>
             <ul className="mt-2 space-y-3">{nhtsa.recalls.map((r) => <li key={r.id} className="text-slate-300 border-l-2 border-slate-700 pl-3"><span className="block text-xs text-slate-500">{r.id}</span>{r.summary}</li>)}</ul>

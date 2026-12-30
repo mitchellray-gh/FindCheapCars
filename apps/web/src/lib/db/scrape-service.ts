@@ -62,9 +62,14 @@ export async function runScrapeJob(config: {
     await finish({ status: 'completed', listingsFound: listings.length, listingsNew: created, listingsUpdated: listings.length - created });
     return { found: listings.length, new: created, updated: listings.length - created };
   } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
+    let msg = error instanceof Error ? error.message : String(error);
+    // Sites without an official API often turn servers away.
+    if (!def.requires.length && /returned (401|403|406|429)|bot check/.test(msg)) msg = `${def.label} is blocking automatic searches. Use “Search more sites” instead.`;
+    else if (/fetch failed|timeout|aborted/i.test(msg)) msg = `${def.label} could not be reached.`;
+    else if (/Executable doesn't exist/.test(msg)) msg = 'Needs a browser. Run: npx playwright install chromium';
+    else msg = msg.split('\n')[0];
     console.error(`[scrape:${config.source}]`, error);
     await finish({ status: 'failed', errorMessage: msg });
-    throw error;
+    throw new Error(msg);
   }
 }
