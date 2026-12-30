@@ -1,4 +1,4 @@
-import { initDatabase, getDb, saveDb } from './client';
+import { initDatabase, getDb } from './client';
 import { carListings } from './schema';
 import { and, eq, isNotNull, or, isNull, sql } from 'drizzle-orm';
 import { decodeVin, buildEngineFromVin, buildTransmissionFromVin } from '@auto-find/scraping';
@@ -63,7 +63,6 @@ async function enrich() {
     if (updated % 25 === 0) console.log(`  …${updated} updated`);
   }
 
-  saveDb();
   console.log(`Done. Enriched ${updated} listings, skipped ${skipped}.`);
   process.exit(0);
 }

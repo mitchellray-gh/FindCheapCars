@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { initDatabase, getDb } from '@/lib/db/client';
+import { initDatabase, getDb, withSave } from '@/lib/db/client';
 import { scrapeLogs } from '@/lib/db/schema';
 import { desc } from 'drizzle-orm';
 import { runScrapeJob } from '@/lib/db/scrape-service';
@@ -22,24 +22,25 @@ export async function POST(request: NextRequest) {
   const chosen = source === 'all' ? SOURCE_DEFS.filter((d) => sourceStatus(d).ready) : SOURCE_DEFS.filter((d) => d.name === source);
   if (!chosen.length) return NextResponse.json({ error: `Unknown source. Use: all, ${SOURCE_DEFS.map((d) => d.name).join(', ')}` }, { status: 400 });
 
-  await initDatabase();
   const opts = {
     zipCode: String(zipCode), maxPages: clamp(body.maxPages, 1, 10, 3),
     maxPrice: clamp(body.maxPrice, 500, 100000, 15000), radius: clamp(body.radius, 10, 500, 100),
   };
 
   const totals = { found: 0, new: 0, updated: 0 };
-  const perSource = await Promise.all(chosen.map(async (d) => {
-    try {
-      const r = await runScrapeJob({ source: d.name, ...opts });
-      totals.found += r.found; totals.new += r.new; totals.updated += r.updated;
-      return { source: d.name, label: d.label, ...r, error: null };
-    } catch (e) {
-      return { source: d.name, label: d.label, found: 0, new: 0, updated: 0, error: e instanceof Error ? e.message : 'Failed' };
-    }
-  }));
+  const { perSource, scored } = await withSave(async () => {
+    const perSource = await Promise.all(chosen.map(async (d) => {
+      try {
+        const r = await runScrapeJob({ source: d.name, ...opts });
+        totals.found += r.found; totals.new += r.new; totals.updated += r.updated;
+        return { source: d.name, label: d.label, ...r, error: null };
+      } catch (e) {
+        return { source: d.name, label: d.label, found: 0, new: 0, updated: 0, error: e instanceof Error ? e.message : 'Failed' };
+      }
+    }));
 
-  const scored = await rescoreAll();
+    return { perSource, scored: await rescoreAll() };
+  });
   const allFailed = perSource.every((s) => s.error);
   return NextResponse.json(
     { ...totals, scored, perSource, ...(allFailed ? { error: perSource.length === 1 ? perSource[0].error : 'None of the sites could be searched from here.' } : {}) },

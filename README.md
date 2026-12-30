@@ -155,10 +155,14 @@ npm run build
 
 ## Deploy to Vercel
 
-The app uses [Turso](https://turso.tech/) (hosted libSQL/SQLite) so data persists
-across serverless invocations — no more cold-start resets.
+On Vercel the app keeps its database in a private **Vercel Blob** store: connect one to
+the project under Storage and it works with no other setup. Each search saves the database;
+if two searches finish at the same moment, the last one wins.
 
-1. **Create a free Turso database:**
+For heavier use, set the [Turso](https://turso.tech/) variables below. Turso is used
+instead of Blob whenever they are set.
+
+1. **Optional: create a free Turso database:**
    ```bash
    npm i -g @tursodatabase/cli
    turso auth signup
@@ -169,7 +173,7 @@ across serverless invocations — no more cold-start resets.
 2. Push to GitHub.
 3. Go to [vercel.com/new](https://vercel.com/new) and import the repository.
 4. Set **Root Directory** to `apps/web` and **Framework** to **Next.js**. Vercel may guess `apps/api` and Fastify, which fails to build.
-5. Add env vars `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` (from step 1).
+5. Connect a private Blob store, or add `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` (from step 1).
 6. Deploy, then trigger a scrape from the dashboard's **Get new listings** button
    (or `POST /api/scrape`) to populate the database.
 
