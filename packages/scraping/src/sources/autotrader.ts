@@ -136,7 +136,7 @@ function extractNextData(html: string): AutoTraderInventoryItem[] {
   const scriptStart = '<script id="__NEXT_DATA__" type="application/json">';
   const scriptEnd = '</script>';
   const startIdx = html.indexOf(scriptStart);
-  if (startIdx === -1) return [];
+  if (startIdx === -1) throw new Error('AutoTrader sent a bot check or "page unavailable" instead of listings');
 
   const jsonStart = startIdx + scriptStart.length;
   const endIdx = html.indexOf(scriptEnd, jsonStart);
@@ -213,7 +213,7 @@ export class AutotraderScraper {
     });
 
     if (!response.ok) {
-      return [];
+      throw new Error(`AutoTrader returned ${response.status}`);
     }
 
     const html = await response.text();

@@ -10,7 +10,7 @@ import { blobConfigured, download, upload } from './blob-store';
 type Db = ReturnType<typeof drizzle>;
 
 /** How long a server may show its own copy before checking for a newer saved one. */
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 3_000;
 
 let _client: Client | null = null;
 let _db: Db | null = null;

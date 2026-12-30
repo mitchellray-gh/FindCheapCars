@@ -18,6 +18,7 @@ function buildSearchParams(opts: ScraperOptions, offset: number): URLSearchParam
 
   if (opts.maxPrice) {
     params.set('priceMax', String(opts.maxPrice));
+    params.set('maxPrice', String(opts.maxPrice));
   }
 
   return params;

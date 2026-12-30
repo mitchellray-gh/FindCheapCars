@@ -27,7 +27,7 @@ export default function UpdateListings({ onComplete }: { onComplete: () => void 
     try { localStorage.setItem('autofind:zip', zipCode); } catch { /* storage blocked */ }
     setLoading(true); setError(null); setResult(null);
     try {
-      setResult(await triggerScrape({ source, zipCode, maxPages: 3, maxPrice: Number(maxPrice) || 15000 }));
+      setResult(await triggerScrape({ source, zipCode, maxPages: 5, maxPrice: Number(maxPrice) || 15000 }));
       onComplete();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Update failed');

@@ -122,7 +122,8 @@ export function buildEngineFromVin(decoded: NhtsaDecodedVin): string | null {
   }
   if (decoded.turbo) parts.push('Turbo');
   let engine = parts.join(' ');
-  const model = decoded.engineModel?.trim();
+  // Some makers list every feature here ("LFX - SIDI, VVT, ..."). Keep only the engine code.
+  const model = decoded.engineModel?.split(/\s-\s|[:,]/)[0].trim();
   if (engine && model) engine += ` (${model})`;
   else if (!engine && model) engine = model;
   return engine || null;
