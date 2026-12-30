@@ -3,10 +3,8 @@ import { initDatabase, getDb } from '@/lib/db/client';
 import { carListings, carScores } from '@/lib/db/schema';
 import { eq, sql, count, avg, desc } from 'drizzle-orm';
 
-let dbReady = false;
-
 export async function GET() {
-  if (!dbReady) { await initDatabase(); dbReady = true; }
+  await initDatabase();
   const db = getDb();
 
   const [{ total }] = await db.select({ total: count() }).from(carListings).where(eq(carListings.isActive, true));

@@ -8,7 +8,10 @@
     "start": "next start",
     "seed": "tsx src/lib/db/seed.ts",
     "enrich": "tsx src/lib/db/enrich.ts",
-    "drivetrains": "tsx src/lib/db/drivetrains.ts"
+    "drivetrains": "tsx src/lib/db/drivetrains.ts",
+    "rescore": "tsx src/lib/db/rescore.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@auto-find/scraping": "*",

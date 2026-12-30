@@ -117,7 +117,15 @@ const SCHEMA_STATEMENTS: string[] = [
     started_at TEXT DEFAULT (datetime('now')),
     completed_at TEXT
   )`,
+  `CREATE TABLE IF NOT EXISTS nhtsa_cache (
+    key TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL
+  )`,
 ];
+
+/** Columns added after the first release: table, column, type. */
+const ADDED_COLUMNS: Array<[string, string, string]> = [['car_scores', 'issue_level', 'TEXT']];
 
 export const sourceData = [
   { name: 'cars.com', baseUrl: 'https://www.cars.com', scrapeMethod: 'playwright', isActive: true, rateLimitMs: 3000 },
@@ -198,6 +206,12 @@ export const ratings: Array<{ make: string; model: string; yearStart: number; ye
 export async function ensureSchema(client: Client): Promise<void> {
   for (const stmt of SCHEMA_STATEMENTS) {
     await client.execute(stmt);
+  }
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const info = await client.execute(`PRAGMA table_info(${table})`);
+    if (!info.rows.some((r) => r.name === column)) {
+      await client.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
   }
 }
 

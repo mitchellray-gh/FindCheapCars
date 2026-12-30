@@ -1,10 +1,15 @@
-import { getDb, saveDb } from './client';
-import { carListings, carScores, carfaxReports } from './schema';
-import { eq, and, gt, lt, gte, lte, like, sql, desc, asc, count } from 'drizzle-orm';
+import { getDb } from './client';
+import { carListings, carScores, carfaxReports, sources } from './schema';
+import { alias } from 'drizzle-orm/sqlite-core';
+import { eq, and, ne, gte, lte, or, isNull, sql, desc, asc, count, type SQL } from 'drizzle-orm';
+import { matchIssues } from '../knowledge/match';
+import { marketAverages, marketKey, realHistory } from './score-service';
+import { SOURCE_DEFS } from './sources';
 
 export interface ListingFilters {
   make?: string;
   model?: string;
+  search?: string;
   yearMin?: number;
   yearMax?: number;
   priceMin?: number;
@@ -15,20 +20,55 @@ export interface ListingFilters {
   bodyStyle?: string;
   titleStatus?: string;
   drivetrain?: string;
+  /** Leave out cars with a serious known problem. */
+  hideSerious?: boolean;
+  /** Only these listing ids (saved cars, compare). */
+  ids?: number[];
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   page?: number;
   limit?: number;
 }
 
+// Sites and the VIN decoder name these differently ("AWD", "4WD/4-Wheel Drive/4x4").
+const DRIVETRAIN_PATTERNS: Record<string, string[]> = {
+  FWD: ['%fwd%', '%front%'],
+  RWD: ['%rwd%', '%rear%'],
+  AWD: ['%awd%', '%all%wheel%'],
+  '4WD': ['%4wd%', '%4x4%', '%four%wheel%'],
+};
+const BODY_PATTERNS: Record<string, string[]> = {
+  suv: ['%suv%', '%crossover%', '%sport utility%'],
+  truck: ['%truck%', '%pickup%'],
+  van: ['%van%'],
+  hatchback: ['%hatchback%'],
+};
+
+const likeAny = (col: any, patterns: string[]): SQL => or(...patterns.map((p) => sql`LOWER(${col}) LIKE ${p}`))!;
+const sourceLabel = (name: string | null | undefined) => SOURCE_DEFS.find((d) => d.name === name)?.label ?? name ?? null;
+
 export async function getListings(filters: ListingFilters) {
   const db = getDb();
-  const page = filters.page || 1;
-  const limit = filters.limit || 25;
-  const offset = (page - 1) * limit;
+  const page = Math.max(1, filters.page || 1);
+  const limit = Math.min(100, Math.max(1, filters.limit || 25));
+  const conditions: SQL[] = [];
 
-  const conditions = [eq(carListings.isActive, true)];
+  if (filters.ids) {
+    if (!filters.ids.length) return { data: [], total: 0, page, limit, totalPages: 0 };
+    conditions.push(sql`${carListings.id} IN ${filters.ids}`);
+  } else {
+    conditions.push(eq(carListings.isActive, true));
+    // When several sites list the same car, show only the cheapest.
+    const other = alias(carListings, 'other');
+    conditions.push(sql`NOT EXISTS (SELECT 1 FROM ${carListings} AS other WHERE ${other.vin} = ${carListings.vin} AND ${other.isActive} = 1
+      AND (${other.totalCost} < ${carListings.totalCost} OR (${other.totalCost} = ${carListings.totalCost} AND ${other.id} < ${carListings.id})))`);
+  }
 
+  if (filters.search) {
+    for (const word of filters.search.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6)) {
+      conditions.push(sql`LOWER(${carListings.modelYear} || ' ' || ${carListings.make} || ' ' || ${carListings.model} || ' ' || COALESCE(${carListings.trim}, '')) LIKE ${`%${word}%`}`);
+    }
+  }
   if (filters.make) conditions.push(sql`LOWER(${carListings.make}) = LOWER(${filters.make})`);
   if (filters.model) conditions.push(sql`LOWER(${carListings.model}) = LOWER(${filters.model})`);
   if (filters.yearMin) conditions.push(gte(carListings.modelYear, filters.yearMin));
@@ -36,46 +76,47 @@ export async function getListings(filters: ListingFilters) {
   if (filters.priceMin) conditions.push(gte(carListings.totalCost, filters.priceMin));
   if (filters.priceMax) conditions.push(lte(carListings.totalCost, filters.priceMax));
   if (filters.mileageMax) conditions.push(lte(carListings.mileage, filters.mileageMax));
-  if (filters.bodyStyle) conditions.push(sql`LOWER(${carListings.bodyStyle}) = LOWER(${filters.bodyStyle})`);
+  if (filters.bodyStyle) conditions.push(likeAny(carListings.bodyStyle, BODY_PATTERNS[filters.bodyStyle.toLowerCase()] ?? [`%${filters.bodyStyle.toLowerCase()}%`]));
   if (filters.titleStatus) conditions.push(sql`LOWER(${carListings.titleStatus}) = LOWER(${filters.titleStatus})`);
-  if (filters.drivetrain) conditions.push(sql`LOWER(${carListings.drivetrain}) = LOWER(${filters.drivetrain})`);
+  if (filters.drivetrain) {
+    const patterns = filters.drivetrain.split(',').flatMap((d) => DRIVETRAIN_PATTERNS[d.toUpperCase()] ?? []);
+    if (patterns.length) conditions.push(likeAny(carListings.drivetrain, patterns));
+  }
   if (filters.minScore) conditions.push(gte(carScores.compositeScore, filters.minScore));
   if (filters.tier) conditions.push(eq(carScores.tier, filters.tier));
+  if (filters.hideSerious) conditions.push(or(isNull(carScores.issueLevel), ne(carScores.issueLevel, 'serious'))!);
 
-  const sortField = getSortColumn(filters.sortBy || 'composite_score');
   const sortDir = filters.sortOrder === 'asc' ? asc : desc;
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  const whereClause = and(...conditions);
 
-  const results = await db.select({ listing: carListings, score: carScores })
-    .from(carListings)
-    .leftJoin(carScores, eq(carListings.id, carScores.listingId))
-    .where(whereClause)
-    .orderBy(sortDir(sortField))
-    .limit(limit)
-    .offset(offset);
+  const [rows, [{ total }]] = await Promise.all([
+    db.select({ listing: carListings, score: carScores, history: carfaxReports, source: sources.name })
+      .from(carListings)
+      .leftJoin(carScores, eq(carListings.id, carScores.listingId))
+      .leftJoin(carfaxReports, eq(carListings.vin, carfaxReports.vin))
+      .leftJoin(sources, eq(carListings.sourceId, sources.id))
+      .where(whereClause)
+      .orderBy(sql`${getSortColumn(filters.sortBy || 'composite_score')} IS NULL`, sortDir(getSortColumn(filters.sortBy || 'composite_score')), asc(carListings.id))
+      .limit(limit)
+      .offset((page - 1) * limit),
+    db.select({ total: count() })
+      .from(carListings)
+      .leftJoin(carScores, eq(carListings.id, carScores.listingId))
+      .where(whereClause),
+  ]);
 
-  const [{ total }] = await db.select({ total: count() })
-    .from(carListings)
-    .leftJoin(carScores, eq(carListings.id, carScores.listingId))
-    .where(whereClause);
-
-  const listingsWithScores = await Promise.all(
-    results.map(async (row: { listing: typeof carListings.$inferSelect; score: typeof carScores.$inferSelect | null }) => {
-      let carfax = null;
-      if (row.listing.vin) {
-        const [cf] = await db.select().from(carfaxReports).where(eq(carfaxReports.vin, row.listing.vin)).limit(1);
-        carfax = cf || null;
-      }
-      return {
-        ...mapListing(row.listing),
-        score: row.score ? mapScore(row.score) : null,
-        carfax: carfax ? mapCarfax(carfax) : null,
-      };
-    })
-  );
-
-  return { data: listingsWithScores, total, page, limit, totalPages: Math.ceil(total / limit) };
+  const data = rows.map((row) => ({
+    ...mapListing(row.listing),
+    source: sourceLabel(row.source),
+    score: row.score ? mapScore(row.score) : null,
+    history: mapHistory(row.history),
+    issues: issuesFor(row.listing).map((i) => ({ id: i.id, component: i.component, title: i.title, severity: i.severity, certainty: i.certainty })),
+  }));
+  return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
 }
+
+const issuesFor = (l: typeof carListings.$inferSelect) =>
+  matchIssues({ make: l.make, model: l.model, year: l.modelYear, engine: l.engine, transmission: l.transmission });
 
 function getSortColumn(sortBy: string) {
   switch (sortBy) {
@@ -116,94 +157,71 @@ function mapScore(row: any) {
   return {
     id: row.id, listingId: row.listingId,
     reliabilityScore: Number(row.reliabilityScore), valueScore: Number(row.valueScore),
-    compositeScore: Number(row.compositeScore), tier: row.tier,
+    compositeScore: Number(row.compositeScore), tier: row.tier, issueLevel: row.issueLevel ?? null,
     scoreBreakdown: row.scoreBreakdown ? (typeof row.scoreBreakdown === 'string' ? JSON.parse(row.scoreBreakdown) : row.scoreBreakdown) : null,
     scoredAt: row.scoredAt,
   };
 }
 
-function mapCarfax(row: any) {
-  return {
-    id: row.id, vin: row.vin, numOwners: row.numOwners,
-    accidentCount: row.accidentCount || 0, accidentSeverity: row.accidentSeverity,
-    serviceRecords: row.serviceRecords ? (typeof row.serviceRecords === 'string' ? JSON.parse(row.serviceRecords) : row.serviceRecords) : [],
-    serviceRecordsCount: row.serviceRecordsCount || 0,
-    lastReportedMileage: row.lastReportedMileage, lastReportedDate: row.lastReportedDate,
-    fetchedAt: row.fetchedAt,
-  };
+function mapHistory(row: typeof carfaxReports.$inferSelect | null) {
+  const h = realHistory(row);
+  return h ? { owners: h.numOwners, accidents: h.accidentCount, serviceRecords: h.serviceRecordsCount ?? 0 } : null;
 }
 
 export async function getListingById(id: number) {
   const db = getDb();
-  const [result] = await db.select({ listing: carListings, score: carScores })
+  const [row] = await db.select({ listing: carListings, score: carScores, history: carfaxReports, source: sources.name })
     .from(carListings)
     .leftJoin(carScores, eq(carListings.id, carScores.listingId))
+    .leftJoin(carfaxReports, eq(carListings.vin, carfaxReports.vin))
+    .leftJoin(sources, eq(carListings.sourceId, sources.id))
     .where(eq(carListings.id, id))
     .limit(1);
-  if (!result) return null;
+  if (!row) return null;
+  const l = row.listing;
 
-  let carfax = null;
-  if (result.listing.vin) {
-    const [cf] = await db.select().from(carfaxReports).where(eq(carfaxReports.vin, result.listing.vin)).limit(1);
-    carfax = cf || null;
-  }
-  const mapped = mapListing(result.listing);
-  const scoreData = result.score ? mapScore(result.score) : null;
+  const similar = await db.select().from(carListings).where(and(
+    eq(carListings.isActive, true), eq(carListings.modelYear, l.modelYear), sql`LOWER(${carListings.model}) = LOWER(${l.model})`,
+  ));
+  const alsoListed = l.vin
+    ? await db.select({ id: carListings.id, price: carListings.price, url: carListings.listingUrl, source: sources.name })
+      .from(carListings).leftJoin(sources, eq(carListings.sourceId, sources.id))
+      .where(and(eq(carListings.isActive, true), eq(carListings.vin, l.vin), ne(carListings.id, l.id)))
+    : [];
+
   return {
-    ...mapped,
-    compositeScore: scoreData?.compositeScore ?? 0,
-    tier: scoreData?.tier ?? 'proceed_with_caution',
-    reliabilityScore: scoreData?.reliabilityScore ?? 0,
-    valueScore: scoreData?.valueScore ?? 0,
-    reliabilityBreakdown: scoreData?.scoreBreakdown?.reliability ?? null,
-    valueBreakdown: scoreData?.scoreBreakdown?.value ?? null,
-    sourceUrl: mapped.listingUrl,
-    city: mapped.dealerCity,
-    state: mapped.dealerState,
-    carfaxOwners: carfax?.numOwners ?? null,
-    carfaxAccidents: carfax?.accidentCount ?? null,
-    carfaxServiceRecords: (carfax?.serviceRecordsCount ?? 0) > 0,
+    ...mapListing(l),
+    source: sourceLabel(row.source),
+    score: row.score ? mapScore(row.score) : null,
+    history: mapHistory(row.history),
+    market: marketAverages(similar).get(marketKey(l) ?? '') ?? null,
+    alsoListed: alsoListed.map((a) => ({ ...a, source: sourceLabel(a.source) })),
   };
 }
 
-export async function upsertListing(scraped: any, sourceId: number) {
+export async function upsertListing(scraped: any, sourceId: number): Promise<{ id: number; created: boolean }> {
   const db = getDb();
-  const totalCost = scraped.price + (scraped.estimatedFees || 0);
-  const existing = await db.select({ id: carListings.id }).from(carListings)
+  const [existing] = await db.select({ id: carListings.id }).from(carListings)
     .where(and(eq(carListings.sourceId, sourceId), eq(carListings.externalId, scraped.externalId))).limit(1);
 
-  if (existing.length > 0) {
-    await db.update(carListings).set({
-      vin: scraped.vin, mileage: scraped.mileage, price: scraped.price,
-      estimatedFees: scraped.estimatedFees || 0, totalCost,
-      titleStatus: scraped.titleStatus, dealerName: scraped.dealerName,
-      dealerCity: scraped.dealerCity, dealerState: scraped.dealerState,
-      dealerZip: scraped.dealerZip, imageUrl: scraped.imageUrl, daysOnMarket: scraped.daysOnMarket,
-      listingUrl: scraped.listingUrl,
-      transmission: scraped.transmission, engine: scraped.engine,
-      drivetrain: scraped.drivetrain, fuelType: scraped.fuelType,
-    }).where(eq(carListings.id, existing[0].id));
-    saveDb();
-    return existing[0].id;
-  }
-
-  const [inserted] = await db.insert(carListings).values({
-    sourceId, externalId: scraped.externalId, vin: scraped.vin,
-    make: scraped.make, model: scraped.model, modelYear: scraped.modelYear,
-    trim: scraped.trim, bodyStyle: scraped.bodyStyle,
-    exteriorColor: scraped.exteriorColor, interiorColor: scraped.interiorColor,
+  const values = {
+    vin: scraped.vin || null, make: scraped.make, model: scraped.model, modelYear: scraped.modelYear,
+    trim: scraped.trim, bodyStyle: scraped.bodyStyle, exteriorColor: scraped.exteriorColor, interiorColor: scraped.interiorColor,
     mileage: scraped.mileage, price: scraped.price, estimatedFees: scraped.estimatedFees || 0,
-    totalCost, titleStatus: scraped.titleStatus, transmission: scraped.transmission,
-    engine: scraped.engine, drivetrain: scraped.drivetrain, fuelType: scraped.fuelType,
+    totalCost: scraped.price + (scraped.estimatedFees || 0), titleStatus: scraped.titleStatus,
+    transmission: scraped.transmission, engine: scraped.engine, drivetrain: scraped.drivetrain, fuelType: scraped.fuelType,
     mpgCity: scraped.mpgCity, mpgHighway: scraped.mpgHighway,
-    dealerName: scraped.dealerName, dealerCity: scraped.dealerCity,
-    dealerState: scraped.dealerState, dealerZip: scraped.dealerZip,
-    listingUrl: scraped.listingUrl, imageUrl: scraped.imageUrl,
-    daysOnMarket: scraped.daysOnMarket, isActive: true,
-  }).returning({ id: carListings.id });
+    dealerName: scraped.dealerName, dealerCity: scraped.dealerCity, dealerState: scraped.dealerState, dealerZip: scraped.dealerZip,
+    listingUrl: scraped.listingUrl, imageUrl: scraped.imageUrl, daysOnMarket: scraped.daysOnMarket,
+    scrapedAt: new Date().toISOString(), isActive: true,
+  };
 
-  saveDb();
-  return inserted.id;
+  if (existing) {
+    await db.update(carListings).set(values).where(eq(carListings.id, existing.id));
+    return { id: existing.id, created: false };
+  }
+  const [inserted] = await db.insert(carListings).values({ sourceId, externalId: scraped.externalId, ...values }).returning({ id: carListings.id });
+  return { id: inserted.id, created: true };
 }
 
 export async function getDistinctMakes() {

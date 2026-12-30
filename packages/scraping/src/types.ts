@@ -20,6 +20,7 @@ export interface NhtsaDecodedVin {
   displacementL: string;
   engineCylinders: string;
   engineModel: string;
+  turbo: boolean;
   fuelTypePrimary: string;
   transmissionStyle: string;
   transmissionSpeeds: string;

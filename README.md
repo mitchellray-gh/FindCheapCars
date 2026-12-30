@@ -1,38 +1,44 @@
 # AutoFind
 
-AI-powered used car aggregation platform that scrapes listings from CarGurus, Cars.com, AutoTrader, and CarMax, scores them for reliability and value, and presents them in a filterable dashboard — all under $15,000.
+Finds affordable used cars across several sites, scores them for reliability and value, and warns you about known engine and transmission failures before you go see one.
 
 ## Features
 
-- **Multi-source scraping** — Pulls listings from CarGurus (JSON API), Cars.com, AutoTrader, and CarMax (JSON API)
-- **One-click scraping** — Trigger a scrape of any source (or all at once) from the dashboard header
-- **Composite scoring** — Each listing gets a reliability score (60%) and value score (40%) combined into a single rating
-- **NHTSA VIN decoding** — Free VIN lookups for vehicle specs and recall data
-- **Real-time filtering** — Filter by make, model, year, price, mileage, body style, drivetrain, tier, and minimum score
-- **Sort and paginate** — Sort by score, price, mileage, year, or reliability across paginated results
-- **Dark theme dashboard** — Stats bar, filter sidebar, image thumbnails, score badges, and detail pages
-- **Responsive** — Works on desktop and mobile with a slide-out filter drawer
+- **Quick finder**: pick a budget and what you need the car for
+- **Known problems**: documented engine, transmission and cooling failures matched by model, year and engine, each with warning signs, what to check, and a source
+- **Owner complaints and recalls**: live from NHTSA, grouped by part, with links to CarComplaints.com
+- **Check a car**: the same report for any car by VIN or make and model, for cars you find on Facebook, Craigslist or a lot
+- **Saved cars**: compare side by side (stored in your browser)
+- **Buying help**: price against similar cars, monthly cost estimate, and an inspection checklist for that car
+- **Many sites**: see below. The same car listed on several sites shows once, at its lowest price
 
-## Scoring System
+## Listing sites
 
-### Reliability (0–100, weighted 60%)
-
-| Factor | Max Points | Source |
+| Site | Needs | Notes |
 |---|---|---|
-| Base reliability | 35 | Pre-seeded Consumer Reports / JD Power ratings |
-| Mileage vs expected | 25 | Age-adjusted mileage ratio |
-| Title status | 15 | Clean > Rebuilt > Salvage |
-| Ownership history | 15 | 1 owner = best |
-| Accident history | 10 | From NHTSA recall data |
+| CarGurus, CarMax, AutoTrader | Nothing | Unofficial endpoints, so they can break or block servers |
+| Cars.com | A local browser | Works only when the app runs on your computer, not on Vercel |
+| Auto.dev | `AUTODEV_API_KEY` | Official API, dealer listings |
+| MarketCheck | `MARKETCHECK_API_KEY` | Official API, dealer listings |
+| eBay Motors | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` | Official API. Auctions are left out |
 
-### Value (0–100, weighted 40%)
+"Search more sites" also opens AutoTempest, Facebook Marketplace, Craigslist, Carvana, TrueCar and others with your search filled in.
 
-| Factor | Max Points | Source |
-|---|---|---|
-| Market comparison | 40 | Price vs average for same make/model/year/mileage bucket |
-| Price-to-reliability ratio | 30 | Lower price + higher reliability = better |
-| Service records | 15 | Number of documented services |
-| Days on market | 15 | Longer listing = more negotiating power |
+## Scoring
+
+Overall score = 60% reliability + 40% value. Reliability adds up the parts below, scales them to 100, then subtracts points for known problems (up to 30). Owner, accident, service, market and days-listed data are left out when unknown.
+
+| Reliability | Points | | Value | Points |
+|---|---|---|---|---|
+| Model rating | 35 | | Price vs similar cars | 40 |
+| Miles for its age | 25 | | Price vs reliability | 30 |
+| Title | 15 | | Service records | 15 |
+| Owners | 15 | | Days listed | 15 |
+| Accidents | 10 | | | |
+
+A car with a serious known problem is capped at "Worth considering".
+
+Known problems live in `apps/web/src/lib/knowledge/issues.ts`. After editing them, run `npm run rescore` in `apps/web`.
 
 ### Tiers
 
@@ -119,7 +125,7 @@ curl -X POST http://localhost:3000/api/scrape \
   -H "Content-Type: application/json" \
   -d '{"source":"cargurus","zipCode":"60601","maxPages":10,"maxPrice":15000}'
 
-# All sources at once (cargurus + cars.com + autotrader)
+# All available sources at once
 curl -X POST http://localhost:3000/api/scrape \
   -H "Content-Type: application/json" \
   -d '{"source":"all","zipCode":"60601","maxPages":5,"maxPrice":15000}'
@@ -162,9 +168,9 @@ across serverless invocations — no more cold-start resets.
    ```
 2. Push to GitHub.
 3. Go to [vercel.com/new](https://vercel.com/new) and import the repository.
-4. Set **Root Directory** to `apps/web` (framework **Next.js** auto-detected).
+4. Set **Root Directory** to `apps/web` and **Framework** to **Next.js**. Vercel may guess `apps/api` and Fastify, which fails to build.
 5. Add env vars `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` (from step 1).
-6. Deploy, then trigger a scrape from the dashboard's **Scrape listings** button
+6. Deploy, then trigger a scrape from the dashboard's **Get new listings** button
    (or `POST /api/scrape`) to populate the database.
 
 > Local dev needs no env vars — it falls back to a SQLite file at
@@ -177,19 +183,18 @@ across serverless invocations — no more cold-start resets.
 |---|---|---|
 | `GET` | `/api/listings` | List cars with filters (make, model, year, price, score, tier, etc.) |
 | `GET` | `/api/listings/:id` | Single listing with score breakdown and Carfax summary |
+| `GET` | `/api/reliability?make=&model=&year=` or `?vin=` | Known problems for any car |
+| `GET` | `/api/complaints?make=&model=&year=` | NHTSA complaints and recalls (cached 30 days) |
+| `GET` | `/api/sources` | Listing sites and whether each is ready |
 | `GET` | `/api/stats` | Dashboard stats (total, avg score, tier distribution, top makes) |
 | `GET` | `/api/makes` | Distinct makes in database |
 | `GET` | `/api/models?make=X` | Models for a given make |
 | `POST` | `/api/scrape` | Trigger a scrape job (source, zipCode, maxPages, maxPrice) |
 | `GET` | `/api/scrape` | Recent scrape logs |
 
-## Reliability Ratings
+## Model ratings
 
-Pre-seeded for 56 make/model/year combinations from Consumer Reports and JD Power data, including:
-
-Toyota, Honda, Mazda, Subaru, Hyundai, Kia, Nissan, Ford, Chevrolet, BMW, Mercedes-Benz, Chrysler, Volkswagen
-
-Each rating covers both modern (2016–2024) and older (2012–2017) model year ranges with separate base scores.
+Model ratings in `apps/web/src/lib/db/bootstrap.ts` are hand-entered estimates. They are labelled "Consumer Reports" and "JD Power" in the data, but have not been checked against either.
 
 ## License
 

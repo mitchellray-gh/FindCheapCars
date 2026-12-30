@@ -1,159 +1,96 @@
 'use client';
-
-import { useEffect, useState, useCallback, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import StatsBar from '@/components/StatsBar';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import FilterPanel from '@/components/FilterPanel';
-import ListingGrid from '@/components/ListingGrid';
-import ScrapeButton from '@/components/ScrapeButton';
+import ListingCard from '@/components/ListingCard';
+import MoreSites from '@/components/MoreSites';
+import QuickFinder from '@/components/QuickFinder';
+import UpdateListings from '@/components/UpdateListings';
 import { fetchListings } from '@/lib/api';
+import type { Listing } from '@/lib/types';
 
-function DashboardContent() {
-  const searchParams = useSearchParams();
-  const [listings, setListings] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [sortBy, setSortBy] = useState('compositeScore');
-  const [sortOrder, setSortOrder] = useState('desc');
-  const [loading, setLoading] = useState(true);
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const limit = 20;
+const LIMIT = 20;
+const SORTS: Array<[string, string]> = [['composite_score:desc', 'Best overall'], ['price:asc', 'Lowest price'], ['reliability_score:desc', 'Most reliable'], ['mileage:asc', 'Fewest miles'], ['model_year:desc', 'Newest']];
+const NOT_FILTERS = ['page', 'sortBy', 'sortOrder'];
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params: Record<string, string | number | undefined> = {
-        page,
-        limit,
-        sortBy,
-        sortOrder,
-      };
-      // Merge URL search params
-      searchParams.forEach((val, key) => {
-        if (val) params[key] = val;
-      });
-      const data = await fetchListings(params);
-      setListings(data.data || []);
-      setTotal(data.total || 0);
-    } catch {
-      setListings([]);
-      setTotal(0);
-    } finally {
-      setLoading(false);
-    }
-  }, [page, sortBy, sortOrder, searchParams]);
+function Home() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const qs = params.toString();
+  const [state, setState] = useState<{ cars: Listing[]; total: number; status: 'loading' | 'ready' | 'error' }>({ cars: [], total: 0, status: 'loading' });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const page = Math.max(1, Number(params.get('page')) || 1);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let live = true;
+    setState((s) => ({ ...s, status: 'loading' }));
+    fetchListings({ ...Object.fromEntries(new URLSearchParams(qs)), limit: LIMIT })
+      .then((r) => { if (live) setState({ cars: r.data, total: r.total, status: 'ready' }); })
+      .catch(() => { if (live) setState({ cars: [], total: 0, status: 'error' }); });
+    return () => { live = false; };
+  }, [qs, refresh]);
 
-  const handleSort = (field: string) => {
-    if (field === sortBy) {
-      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortBy(field);
-      setSortOrder('desc');
-    }
-    setPage(1);
+  // The address bar holds every filter, so searches can be bookmarked and shared.
+  const go = useCallback((next: URLSearchParams) => router.push(next.size ? `/?${next}` : '/', { scroll: false }), [router]);
+  const change = (changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(qs);
+    if (!('page' in changes)) next.delete('page');
+    for (const [k, val] of Object.entries(changes)) val === null ? next.delete(k) : next.set(k, val);
+    go(next);
   };
 
-  const handleFilterChange = () => {
-    setPage(1);
-  };
+  const filterCount = [...params.keys()].filter((k) => !NOT_FILTERS.includes(k)).length;
+  const pages = Math.ceil(state.total / LIMIT);
+  const sort = `${params.get('sortBy') ?? 'composite_score'}:${params.get('sortOrder') ?? 'desc'}`;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-white">Browse inventory</h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Reliable used cars under $15,000, scored and ranked.
-          </p>
-        </div>
-        <ScrapeButton onComplete={loadData} />
-      </div>
-      <StatsBar />
+      <QuickFinder budget={params.get('priceMax')} onPick={(p) => go(new URLSearchParams(p))} />
 
-      {/* Mobile filter toggle */}
-      <div className="lg:hidden">
-        <button
-          onClick={() => setMobileFiltersOpen(true)}
-          className="flex items-center gap-2 btn-secondary"
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
-          </svg>
-          Filters
-          {searchParams.toString() && (
-            <span className="bg-blue-600 text-white text-xs px-1.5 py-0.5 rounded-full">
-              {searchParams.toString().split('&').length}
-            </span>
+      <div className="flex gap-6 items-start">
+        <FilterPanel values={params} onChange={change} onClear={() => go(new URLSearchParams())} open={filtersOpen} onClose={() => setFiltersOpen(false)} />
+        <div className="flex-1 min-w-0 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-slate-300 mr-auto" aria-live="polite">{state.status === 'loading' ? 'Loading…' : `${state.total.toLocaleString()} ${state.total === 1 ? 'car' : 'cars'}`}</p>
+            <button type="button" onClick={() => setFiltersOpen(true)} className="btn-secondary min-h-11 lg:hidden">Filters{filterCount > 0 && ` (${filterCount})`}</button>
+            <select aria-label="Sort by" value={sort} className="input-field !w-auto !pr-10 min-h-11" onChange={(e) => { const [sortBy, sortOrder] = e.target.value.split(':'); change({ sortBy, sortOrder }); }}>
+              {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            <UpdateListings onComplete={() => setRefresh((n) => n + 1)} />
+          </div>
+
+          {state.status === 'error' ? (
+            <p className="card p-8 text-center text-amber-300">The car list could not be loaded. If you just deployed, check that the database settings are in place.</p>
+          ) : state.status === 'ready' && !state.cars.length ? (
+            <div className="card p-8 text-center">
+              <p className="text-white font-medium">{filterCount ? 'No cars match those filters' : 'No cars yet'}</p>
+              <p className="text-slate-400 text-sm mt-1">{filterCount ? 'Try a higher budget or fewer filters, or search the sites below.' : 'Use “Get new listings” to search near you.'}</p>
+            </div>
+          ) : (
+            <ul className={`space-y-3 transition-opacity ${state.status === 'loading' ? 'opacity-50' : ''}`}>{state.cars.map((c) => <ListingCard key={c.id} car={c} />)}</ul>
           )}
-        </button>
-      </div>
 
-      {/* Main layout */}
-      <div className="flex gap-6">
-        <FilterPanel
-          onFilterChange={handleFilterChange}
-          mobileOpen={mobileFiltersOpen}
-          onMobileClose={() => setMobileFiltersOpen(false)}
-        />
-
-        <div className="flex-1 min-w-0">
-          <ListingGrid
-            listings={listings}
-            total={total}
-            page={page}
-            limit={limit}
-            loading={loading}
-            onPageChange={setPage}
-            onSort={handleSort}
-            sortBy={sortBy}
-            sortOrder={sortOrder}
-          />
+          {pages > 1 && (
+            <nav className="flex items-center justify-between" aria-label="Pages">
+              <button type="button" disabled={page <= 1} onClick={() => change({ page: String(page - 1) })} className="btn-secondary min-h-11 disabled:opacity-40">Previous</button>
+              <span className="text-sm text-slate-400">Page {page} of {pages}</span>
+              <button type="button" disabled={page >= pages} onClick={() => change({ page: String(page + 1) })} className="btn-secondary min-h-11 disabled:opacity-40">Next</button>
+            </nav>
+          )}
         </div>
       </div>
+
+      <MoreSites make={params.get('make') ?? undefined} model={params.get('model') ?? undefined} maxPrice={Number(params.get('priceMax')) || undefined} />
+      <section id="how-it-works" className="card p-5 text-sm text-slate-300 scroll-mt-24">
+        <h2 className="text-lg font-semibold text-white">How cars are scored</h2>
+        <p className="mt-2 max-w-prose">Each car gets a score out of 100. Reliability is 60% of it: the model’s rating, miles for its age, title, owners and accidents, minus points for known engine and transmission problems. Value is the other 40%: price against similar cars, and how long it has been listed.</p>
+        <p className="mt-2 max-w-prose">A car with a serious known problem can never be a “Top pick” or “Great value”, however cheap it is. The score is a starting point, so always get an inspection.</p>
+      </section>
     </div>
   );
 }
 
-export default function DashboardPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="stat-card animate-pulse">
-                <div className="h-3 bg-slate-700 rounded w-20 mb-3" />
-                <div className="h-7 bg-slate-700 rounded w-16" />
-              </div>
-            ))}
-          </div>
-          <div className="flex gap-6">
-            <div className="hidden lg:block w-64 flex-shrink-0">
-              <div className="card p-5 animate-pulse">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="mb-4">
-                    <div className="h-3 bg-slate-700 rounded w-16 mb-2" />
-                    <div className="h-9 bg-slate-700 rounded w-full" />
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="flex-1">
-              <div className="card p-4">
-                {Array.from({ length: 10 }).map((_, i) => (
-                  <div key={i} className="h-12 bg-slate-800 rounded mb-2 animate-pulse" />
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      }
-    >
-      <DashboardContent />
-    </Suspense>
-  );
+export default function Page() {
+  return <Suspense fallback={<p className="text-slate-400">Loading…</p>}><Home /></Suspense>;
 }

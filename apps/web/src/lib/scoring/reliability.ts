@@ -7,6 +7,8 @@ export interface ReliabilityInput {
   numOwners: number | null;
   accidentCount: number | null;
   baseReliabilityScore: number;
+  /** Points to remove for known problems with this model, year and engine. */
+  issuePenalty?: number;
 }
 
 export interface ReliabilityResult {
@@ -15,8 +17,9 @@ export interface ReliabilityResult {
     baseReliability: number;
     mileageScore: number;
     titleScore: number;
-    ownershipScore: number;
-    accidentScore: number;
+    ownershipScore: number | null;
+    accidentScore: number | null;
+    issuePenalty: number;
   };
 }
 
@@ -45,23 +48,21 @@ export function computeReliabilityScore(input: ReliabilityInput): ReliabilityRes
   };
   const titleScore = input.titleStatus ? (titleMap[input.titleStatus.toLowerCase()] ?? 8) : 8;
 
-  let ownershipScore: number;
-  if (input.numOwners === null) ownershipScore = 7;
-  else if (input.numOwners === 1) ownershipScore = 15;
-  else if (input.numOwners === 2) ownershipScore = 11;
-  else if (input.numOwners === 3) ownershipScore = 6;
-  else ownershipScore = 2;
+  // Listing sites rarely include history. Leave it out of the score when unknown,
+  // rather than marking every car down for it.
+  let ownershipScore: number | null = null;
+  if (input.numOwners !== null) ownershipScore = input.numOwners <= 1 ? 15 : input.numOwners === 2 ? 11 : input.numOwners === 3 ? 6 : 2;
 
-  let accidentScore: number;
-  if (input.accidentCount === null) accidentScore = 5;
-  else if (input.accidentCount === 0) accidentScore = 10;
-  else if (input.accidentCount === 1) accidentScore = 5;
-  else accidentScore = 0;
+  let accidentScore: number | null = null;
+  if (input.accidentCount !== null) accidentScore = input.accidentCount === 0 ? 10 : input.accidentCount === 1 ? 5 : 0;
 
-  const score = Math.min(100, Math.round(baseReliability + mileageScore + titleScore + ownershipScore + accidentScore));
+  const issuePenalty = input.issuePenalty ?? 0;
+  const possible = 35 + 25 + 15 + (ownershipScore === null ? 0 : 15) + (accidentScore === null ? 0 : 10);
+  const earned = baseReliability + mileageScore + titleScore + (ownershipScore ?? 0) + (accidentScore ?? 0);
+  const score = Math.max(0, Math.min(100, Math.round((earned / possible) * 100 - issuePenalty)));
 
   return {
     score,
-    breakdown: { baseReliability, mileageScore, titleScore, ownershipScore, accidentScore },
+    breakdown: { baseReliability, mileageScore, titleScore, ownershipScore, accidentScore, issuePenalty },
   };
 }

@@ -1,30 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { initDatabase } from '@/lib/db/client';
-import { getListings, type ListingFilters } from '@/lib/db/listing-service';
-
-let dbReady = false;
+import { getListings } from '@/lib/db/listing-service';
 
 export async function GET(request: NextRequest) {
-  if (!dbReady) { await initDatabase(); dbReady = true; }
-  const { searchParams } = new URL(request.url);
-  const filters: ListingFilters = {
-    make: searchParams.get('make') || undefined,
-    model: searchParams.get('model') || undefined,
-    yearMin: searchParams.get('yearMin') ? parseInt(searchParams.get('yearMin')!) : undefined,
-    yearMax: searchParams.get('yearMax') ? parseInt(searchParams.get('yearMax')!) : undefined,
-    priceMin: searchParams.get('priceMin') ? parseInt(searchParams.get('priceMin')!) : undefined,
-    priceMax: searchParams.get('priceMax') ? parseInt(searchParams.get('priceMax')!) : undefined,
-    mileageMax: searchParams.get('mileageMax') ? parseInt(searchParams.get('mileageMax')!) : undefined,
-    minScore: searchParams.get('minScore') ? parseInt(searchParams.get('minScore')!) : undefined,
-    tier: searchParams.get('tier') || undefined,
-    bodyStyle: searchParams.get('bodyStyle') || undefined,
-    titleStatus: searchParams.get('titleStatus') || undefined,
-    drivetrain: searchParams.get('drivetrain') || undefined,
-    sortBy: searchParams.get('sortBy') || undefined,
-    sortOrder: (searchParams.get('sortOrder') as 'asc' | 'desc') || undefined,
-    page: searchParams.get('page') ? parseInt(searchParams.get('page')!) : 1,
-    limit: searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : 25,
+  await initDatabase();
+  const q = request.nextUrl.searchParams;
+  const text = (k: string) => q.get(k) || undefined;
+  const int = (k: string) => {
+    const n = parseInt(q.get(k) ?? '', 10);
+    return Number.isFinite(n) ? n : undefined;
   };
-  const result = await getListings(filters);
+
+  const result = await getListings({
+    make: text('make'), model: text('model'), search: text('search'),
+    yearMin: int('yearMin'), yearMax: int('yearMax'), priceMin: int('priceMin'), priceMax: int('priceMax'),
+    // "maxMileage" was the old name in shared links.
+    mileageMax: int('mileageMax') ?? int('maxMileage'),
+    minScore: int('minScore'), tier: text('tier'), bodyStyle: text('bodyStyle'), titleStatus: text('titleStatus'),
+    drivetrain: text('drivetrain'), hideSerious: q.get('hideSerious') === '1',
+    ids: q.has('ids') ? q.get('ids')!.split(',').map(Number).filter(Number.isInteger).slice(0, 100) : undefined,
+    sortBy: text('sortBy'), sortOrder: q.get('sortOrder') === 'asc' ? 'asc' : 'desc',
+    page: int('page'), limit: int('limit'),
+  });
   return NextResponse.json(result);
 }

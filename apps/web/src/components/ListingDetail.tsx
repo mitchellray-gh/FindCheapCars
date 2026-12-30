@@ -1,349 +1,111 @@
 'use client';
-
+import { useState } from 'react';
+import type { Listing } from '@/lib/types';
+import { carTitle, money } from '@/lib/types';
+import type { ReliabilityReport as Report } from '@/lib/db/reliability-service';
+import { rateDrivetrain } from '@/lib/scoring/drivetrain';
+import BuyerChecklist from './BuyerChecklist';
+import CostEstimate from './CostEstimate';
+import MoreSites from './MoreSites';
+import ReliabilityReport from './ReliabilityReport';
+import SaveButton from './SaveButton';
 import ScoreBadge from './ScoreBadge';
 import VehicleGraphic from './VehicleGraphic';
-import { rateDrivetrain } from '@/lib/scoring/drivetrain';
 
-interface ScoreBreakdown {
-  base?: number;
-  mileage?: number;
-  title?: number;
-  ownership?: number;
-  accidents?: number;
-  market?: number;
-  priceReliability?: number;
-  maintenance?: number;
-  daysOnMarket?: number;
-}
+// Key, label and the most points each part of the score can add.
+const RELIABILITY_PARTS: Array<[string, string, number]> = [['baseReliability', 'Model rating', 35], ['mileageScore', 'Miles for its age', 25], ['titleScore', 'Title', 15], ['ownershipScore', 'Owners', 15], ['accidentScore', 'Accidents', 10]];
+const VALUE_PARTS: Array<[string, string, number]> = [['marketComparison', 'Price vs similar cars', 40], ['priceReliabilityRatio', 'Reliability for the money', 30], ['maintenanceScore', 'Service records', 15], ['daysOnMarketScore', 'Room to negotiate', 15]];
 
-interface ListingData {
-  id: number;
-  year: number;
-  make: string;
-  model: string;
-  trim?: string;
-  price: number;
-  mileage?: number;
-  vin?: string;
-  titleStatus?: string;
-  transmission?: string;
-  drivetrain?: string;
-  engine?: string;
-  mpgCity?: number;
-  mpgHighway?: number;
-  bodyStyle?: string;
-  exteriorColor?: string;
-  interiorColor?: string;
-  compositeScore: number;
-  tier: string;
-  reliabilityScore: number;
-  reliabilityBreakdown?: ScoreBreakdown;
-  valueScore: number;
-  valueBreakdown?: ScoreBreakdown;
-  imageUrl?: string;
-  sourceUrl?: string;
-  source?: string;
-  dealerName?: string;
-  city?: string;
-  state?: string;
-  carfaxOwners?: number;
-  carfaxAccidents?: number;
-  carfaxServiceRecords?: boolean;
-  daysOnMarket?: number;
-  listingDate?: string;
-}
-
-interface ListingDetailProps {
-  listing: ListingData;
-}
-
-function ScoreBar({ label, value, max = 100 }: { label: string; value?: number; max?: number }) {
-  const pct = value != null ? Math.min((value / max) * 100, 100) : 0;
-  const color =
-    pct >= 80 ? 'bg-emerald-500' :
-    pct >= 60 ? 'bg-blue-500' :
-    pct >= 40 ? 'bg-amber-500' :
-    'bg-slate-500';
-
+function Breakdown({ title, score, parts, data }: { title: string; score: number; parts: Array<[string, string, number]>; data?: Record<string, number | null> }) {
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-xs text-slate-400 w-28 text-right flex-shrink-0">{label}</span>
-      <div className="flex-1 h-2 bg-slate-700 rounded-full overflow-hidden">
-        <div className={`h-full rounded-full ${color} transition-all duration-500`} style={{ width: `${pct}%` }} />
-      </div>
-      <span className="text-xs text-slate-300 font-mono w-8 text-right">{value ?? '—'}</span>
+    <div>
+      <h3 className="flex justify-between text-sm text-slate-200 font-medium"><span>{title}</span><span className="tabular-nums">{Math.round(score)} / 100</span></h3>
+      <ul className="mt-3 space-y-2">
+        {parts.map(([key, label, max]) => {
+          const val = data?.[key];
+          return (
+            <li key={key} className="text-xs text-slate-400">
+              <span className="flex justify-between"><span>{label}</span><span className="tabular-nums">{val == null ? 'Not known' : `${Math.round(val)} / ${max}`}</span></span>
+              <span className="block h-1.5 mt-1 rounded-full bg-slate-800"><span className="block h-full rounded-full bg-blue-500" style={{ width: `${Math.min(100, ((val ?? 0) / max) * 100)}%` }} /></span>
+            </li>
+          );
+        })}
+        {!!data?.issuePenalty && <li className="flex justify-between text-xs text-red-400"><span>Known problems</span><span>−{data.issuePenalty}</span></li>}
+      </ul>
     </div>
   );
 }
 
-function StatItem({ label, value }: { label: string; value?: string | number | null }) {
-  return (
-    <div className="flex flex-col">
-      <span className="text-xs text-slate-500 uppercase tracking-wider">{label}</span>
-      <span className="text-sm text-slate-200 font-medium mt-0.5">{value ?? '—'}</span>
-    </div>
-  );
+function priceNote(l: Listing): string {
+  if (!l.market) return 'Not enough similar cars saved yet to say if this is a good price.';
+  const diff = l.market.avg - l.price;
+  const basis = `the ${l.market.count} similar cars we have (${money(l.market.avg)} average)`;
+  if (Math.abs(diff) < l.market.avg * 0.03) return `About the same as ${basis}.`;
+  return diff > 0 ? `${money(diff)} less than ${basis}. If it seems too cheap, ask why.` : `${money(-diff)} more than ${basis}. Use that to negotiate.`;
 }
 
-function DrivetrainCard({ drivetrain, bodyStyle }: { drivetrain?: string | null; bodyStyle?: string | null }) {
-  const rating = rateDrivetrain(drivetrain, bodyStyle);
-  if (rating.type === 'unknown') return null;
-
-  const metrics: Array<[string, number]> = [
-    ['Winter traction', rating.metrics.winterTraction],
-    ['Fuel economy', rating.metrics.fuelEconomy],
-    ['Upkeep simplicity', rating.metrics.maintenanceSimplicity],
-    ['Reliability', rating.metrics.reliability],
-    ['Performance', rating.metrics.performance],
+export default function ListingDetail({ listing: l }: { listing: Listing }) {
+  const [report, setReport] = useState<Report | null>(null);
+  const drive = rateDrivetrain(l.drivetrain, l.bodyStyle);
+  const place = [l.dealerCity, l.dealerState].filter(Boolean).join(', ');
+  const facts: Array<[string, string | number | null]> = [
+    ['Miles', l.mileage?.toLocaleString() ?? null], ['Engine', l.engine], ['Transmission', l.transmission], ['Drive', drive.type === 'unknown' ? l.drivetrain : drive.type],
+    ['MPG', l.mpgCity && l.mpgHighway ? `${l.mpgCity} city / ${l.mpgHighway} hwy` : null], ['Fuel', l.fuelType], ['Title', l.titleStatus],
+    ['Owners', l.history?.owners ?? null], ['Accidents', l.history?.accidents ?? null], ['Color', l.exteriorColor], ['Days listed', l.daysOnMarket], ['VIN', l.vin],
   ];
 
   return (
-    <div className="card p-5">
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="text-sm font-semibold text-white uppercase tracking-wider">Drivetrain rating</h3>
-        <span className="text-lg font-bold text-white">{rating.score}<span className="text-xs text-slate-500">/100</span></span>
-      </div>
-      <p className="text-sm font-medium text-blue-400">{rating.label}</p>
-      <p className="text-xs text-slate-400 mt-1">{rating.summary}</p>
-
-      <div className="mt-3 space-y-1.5">
-        {metrics.map(([label, val]) => (
-          <div key={label} className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-400 w-28 flex-shrink-0">{label}</span>
-            <div className="flex-1 flex gap-0.5">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <span key={i} className={`h-1.5 flex-1 rounded-full ${i < val ? 'bg-blue-500' : 'bg-slate-700'}`} />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-        <div>
-          <p className="text-emerald-400 font-medium mb-1">Pros</p>
-          <ul className="space-y-0.5 text-slate-400">
-            {rating.pros.map((p) => <li key={p}>+ {p}</li>)}
-          </ul>
-        </div>
-        <div>
-          <p className="text-amber-400 font-medium mb-1">Cons</p>
-          <ul className="space-y-0.5 text-slate-400">
-            {rating.cons.map((c) => <li key={c}>− {c}</li>)}
-          </ul>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function wikiSearchUrl(query: string): string {
-  // Special:Search redirects straight to the article on an exact title match,
-  // otherwise lands on Wikipedia's search results — reliable for any term.
-  return `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(query)}`;
-}
-
-function WikiStatItem({
-  label,
-  value,
-  query,
-}: {
-  label: string;
-  value?: string | number | null;
-  query?: string | null;
-}) {
-  const hasValue = value !== undefined && value !== null && value !== '';
-  return (
-    <div className="flex flex-col">
-      <span className="text-xs text-slate-500 uppercase tracking-wider">{label}</span>
-      {hasValue && query ? (
-        <a
-          href={wikiSearchUrl(query)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-sm text-blue-400 hover:text-blue-300 font-medium mt-0.5 inline-flex items-center gap-1 group"
-          title={`Look up "${value}" on Wikipedia`}
-        >
-          {value}
-          <svg className="w-3 h-3 opacity-60 group-hover:opacity-100 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-          </svg>
-        </a>
-      ) : (
-        <span className="text-sm text-slate-200 font-medium mt-0.5">{value ?? '—'}</span>
-      )}
-    </div>
-  );
-}
-
-export default function ListingDetail({ listing }: ListingDetailProps) {
-  const title = `${listing.year} ${listing.make} ${listing.model}${listing.trim ? ` ${listing.trim}` : ''}`;
-
-  return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white">{title}</h1>
-          <p className="text-slate-400 mt-1">
-            {listing.city && listing.state ? `${listing.city}, ${listing.state}` : ''}
-            {listing.source ? ` · ${listing.source}` : ''}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <ScoreBadge score={listing.compositeScore} tier={listing.tier} size="lg" />
-          <div className="text-right">
-            <div className="text-3xl font-bold text-emerald-400 font-mono">
-              ${listing.price.toLocaleString()}
-            </div>
+      <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="flex gap-4">
+          <VehicleGraphic bodyStyle={l.bodyStyle} color={l.exteriorColor} showLabel={false} className="h-20 w-28 rounded-lg flex-shrink-0" />
+          <div>
+            <h1 className="text-2xl font-bold text-white">{carTitle(l)}</h1>
+            <p className="text-slate-400">{[l.trim, place, l.source].filter(Boolean).join(' · ')}</p>
+            <div className="mt-2">{l.score && <ScoreBadge score={l.score.compositeScore} tier={l.score.tier} size="lg" />}</div>
           </div>
         </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left column - Image & Key Stats */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Vehicle graphic (body style + color) */}
-          <div className="card overflow-hidden">
-            <VehicleGraphic
-              bodyStyle={listing.bodyStyle}
-              color={listing.exteriorColor}
-              className="w-full h-64 sm:h-80"
-            />
-          </div>
-
-          {/* Score Breakdown */}
-          <div className="card p-6">
-            <h2 className="text-lg font-semibold text-white mb-4">Score Breakdown</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Reliability */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-medium text-slate-300">Reliability Score</h3>
-                  <span className="text-xl font-bold text-white">{listing.reliabilityScore ?? '—'}</span>
-                </div>
-                <div className="space-y-2">
-                  <ScoreBar label="Base" value={listing.reliabilityBreakdown?.base} />
-                  <ScoreBar label="Mileage" value={listing.reliabilityBreakdown?.mileage} />
-                  <ScoreBar label="Title" value={listing.reliabilityBreakdown?.title} />
-                  <ScoreBar label="Ownership" value={listing.reliabilityBreakdown?.ownership} />
-                  <ScoreBar label="Accidents" value={listing.reliabilityBreakdown?.accidents} />
-                </div>
-              </div>
-
-              {/* Value */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-medium text-slate-300">Value Score</h3>
-                  <span className="text-xl font-bold text-white">{listing.valueScore ?? '—'}</span>
-                </div>
-                <div className="space-y-2">
-                  <ScoreBar label="Market" value={listing.valueBreakdown?.market} />
-                  <ScoreBar label="Price/Rel" value={listing.valueBreakdown?.priceReliability} />
-                  <ScoreBar label="Maintenance" value={listing.valueBreakdown?.maintenance} />
-                  <ScoreBar label="Days Listed" value={listing.valueBreakdown?.daysOnMarket} />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Key Stats Grid */}
-          <div className="card p-6">
-            <h2 className="text-lg font-semibold text-white mb-4">Vehicle Details</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-              <StatItem label="Mileage" value={listing.mileage?.toLocaleString() ? `${listing.mileage.toLocaleString()} mi` : undefined} />
-              <StatItem label="VIN" value={listing.vin} />
-              <StatItem label="Title" value={listing.titleStatus} />
-              <WikiStatItem
-                label="Manufacturer"
-                value={listing.make}
-                query={listing.make ? `${listing.make} (automobile manufacturer)` : null}
-              />
-              <WikiStatItem
-                label="Transmission"
-                value={listing.transmission}
-                query={listing.transmission ? `${listing.transmission} transmission` : null}
-              />
-              <StatItem label="Drivetrain" value={listing.drivetrain} />
-              <WikiStatItem
-                label="Engine"
-                value={listing.engine}
-                query={
-                  listing.engine
-                    ? `${listing.make ? `${listing.make} ` : ''}${listing.engine} engine`
-                    : null
-                }
-              />
-              <StatItem label="MPG City" value={listing.mpgCity} />
-              <StatItem label="MPG Hwy" value={listing.mpgHighway} />
-              <StatItem label="Body" value={listing.bodyStyle} />
-              <StatItem label="Exterior" value={listing.exteriorColor} />
-              <StatItem label="Interior" value={listing.interiorColor} />
-              <StatItem label="Days Listed" value={listing.daysOnMarket} />
-            </div>
+        <div className="sm:text-right space-y-2">
+          <p className="text-3xl font-bold text-white tabular-nums">{money(l.price)}</p>
+          <div className="flex sm:justify-end gap-2">
+            <SaveButton id={l.id} label />
+            {l.listingUrl && <a href={l.listingUrl} target="_blank" rel="noopener noreferrer" className="btn-primary inline-flex items-center min-h-11">See the listing</a>}
           </div>
         </div>
+      </header>
 
-        {/* Right column - Dealer & Carfax */}
-        <div className="space-y-6">
-          <DrivetrainCard drivetrain={listing.drivetrain} bodyStyle={listing.bodyStyle} />
-          {/* Dealer Info */}
-          <div className="card p-5">
-            <h3 className="text-sm font-semibold text-white uppercase tracking-wider mb-3">Dealer</h3>
-            <div className="space-y-2">
-              <StatItem label="Name" value={listing.dealerName} />
-              <StatItem label="Location" value={listing.city && listing.state ? `${listing.city}, ${listing.state}` : undefined} />
-              <StatItem label="Source" value={listing.source} />
-            </div>
-          </div>
+      {!l.isActive && <p className="card p-4 text-amber-300 text-sm">No site has shown this car in the last 30 days, so it has probably sold.</p>}
 
-          {/* Carfax */}
-          <div className="card p-5">
-            <h3 className="text-sm font-semibold text-white uppercase tracking-wider mb-3">Carfax Summary</h3>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-400">Owners</span>
-                <span className="text-sm text-slate-200 font-medium">
-                  {listing.carfaxOwners ?? 'Unknown'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-400">Accidents</span>
-                <span className={`text-sm font-medium ${
-                  listing.carfaxAccidents != null && listing.carfaxAccidents > 0
-                    ? 'text-amber-400'
-                    : 'text-emerald-400'
-                }`}>
-                  {listing.carfaxAccidents != null ? listing.carfaxAccidents : 'Unknown'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-400">Service Records</span>
-                <span className={`text-sm font-medium ${
-                  listing.carfaxServiceRecords ? 'text-emerald-400' : 'text-slate-400'
-                }`}>
-                  {listing.carfaxServiceRecords ? 'Yes' : 'No'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Action */}
-          {listing.sourceUrl && (
-            <a
-              href={listing.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block w-full text-center bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors text-sm"
-            >
-              View Original Listing
-              <svg className="inline-block w-4 h-4 ml-1.5 -mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-              </svg>
-            </a>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <div className="lg:col-span-2 space-y-6 min-w-0">
+          <ReliabilityReport make={l.make} model={l.model} year={l.modelYear} engine={l.engine} transmission={l.transmission} onLoaded={setReport} />
+          <BuyerChecklist extra={report?.issues.map((i) => i.beforeYouBuy)} />
+        </div>
+        <div className="space-y-6 min-w-0">
+          <section className="card p-5">
+            <h2 className="font-semibold text-white">Is the price fair?</h2>
+            <p className="text-sm text-slate-300 mt-2">{priceNote(l)}</p>
+            {!!l.alsoListed?.length && <ul className="mt-3 text-sm space-y-1">{l.alsoListed.map((a) => <li key={a.id}><a className="text-blue-400 hover:text-blue-300" href={a.url} target="_blank" rel="noopener noreferrer">Also on {a.source ?? 'another site'} for {money(a.price)}</a></li>)}</ul>}
+          </section>
+          <CostEstimate price={l.price} mpgCity={l.mpgCity} mpgHighway={l.mpgHighway} />
+          <section className="card p-5">
+            <h2 className="font-semibold text-white">Details</h2>
+            <dl className="mt-3 space-y-2 text-sm">
+              {facts.map(([k, val]) => <div key={k} className="flex justify-between gap-4"><dt className="text-slate-400">{k}</dt><dd className={`text-right break-all ${val == null ? 'text-slate-500' : 'text-slate-200'}`}>{val ?? 'Not listed'}</dd></div>)}
+            </dl>
+            {drive.type !== 'unknown' && <p className="text-sm text-slate-400 mt-4 border-t border-slate-800 pt-4"><strong className="text-slate-200">{drive.label}.</strong> {drive.summary}</p>}
+          </section>
+          {l.score && (
+            <section className="card p-5 space-y-5">
+              <h2 className="font-semibold text-white">How it scored</h2>
+              <Breakdown title="Reliability" score={l.score.reliabilityScore} parts={report && report.baseRating === null ? [['baseReliability', 'Model rating (none on file, so middle score)', 35], ...RELIABILITY_PARTS.slice(1)] : RELIABILITY_PARTS} data={l.score.scoreBreakdown?.reliability} />
+              <Breakdown title="Value" score={l.score.valueScore} parts={VALUE_PARTS} data={l.score.scoreBreakdown?.value} />
+              <p className="text-xs text-slate-500">Parts marked “Not known” are left out of the score. Ask the seller about them.</p>
+            </section>
           )}
         </div>
       </div>
+      <MoreSites make={l.make} model={l.model} maxPrice={Math.ceil(l.price / 1000) * 1000} />
     </div>
   );
 }

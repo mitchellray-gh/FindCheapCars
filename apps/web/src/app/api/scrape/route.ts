@@ -3,75 +3,51 @@ import { initDatabase, getDb } from '@/lib/db/client';
 import { scrapeLogs } from '@/lib/db/schema';
 import { desc } from 'drizzle-orm';
 import { runScrapeJob } from '@/lib/db/scrape-service';
+import { rescoreAll } from '@/lib/db/score-service';
+import { SOURCE_DEFS, sourceStatus } from '@/lib/db/sources';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
-let dbReady = false;
+const clamp = (n: unknown, min: number, max: number, fallback: number) => {
+  const v = Number(n);
+  return Number.isFinite(v) && v > 0 ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
+};
 
 export async function POST(request: NextRequest) {
-  if (!dbReady) { await initDatabase(); dbReady = true; }
+  const body = await request.json().catch(() => ({}));
+  const { source, zipCode } = body;
+  if (!/^\d{5}$/.test(String(zipCode ?? ''))) return NextResponse.json({ error: 'Enter a 5-digit ZIP code' }, { status: 400 });
 
-  const body = await request.json();
-  const { source, zipCode, maxPages, maxPrice } = body;
+  const chosen = source === 'all' ? SOURCE_DEFS.filter((d) => sourceStatus(d).ready) : SOURCE_DEFS.filter((d) => d.name === source);
+  if (!chosen.length) return NextResponse.json({ error: `Unknown source. Use: all, ${SOURCE_DEFS.map((d) => d.name).join(', ')}` }, { status: 400 });
 
-  if (!source || !zipCode) {
-    return NextResponse.json({ error: 'source and zipCode are required' }, { status: 400 });
-  }
+  await initDatabase();
+  const opts = {
+    zipCode: String(zipCode), maxPages: clamp(body.maxPages, 1, 10, 3),
+    maxPrice: clamp(body.maxPrice, 500, 100000, 15000), radius: clamp(body.radius, 10, 500, 100),
+  };
 
-  const ALL_SOURCES = ['cargurus', 'cars.com', 'autotrader', 'carmax'];
-
-  if (![...ALL_SOURCES, 'all'].includes(source)) {
-    return NextResponse.json({ error: 'Invalid source. Must be: cargurus, cars.com, autotrader, carmax, or all' }, { status: 400 });
-  }
-
-  try {
-    const sourcesToRun = source === 'all' ? ALL_SOURCES : [source];
-    const perSource: Record<string, unknown> = {};
-    const totals = { found: 0, new: 0, updated: 0, scored: 0 };
-
-    for (const src of sourcesToRun) {
-      try {
-        const result = await runScrapeJob({
-          source: src,
-          zipCode,
-          maxPages: maxPages || 5,
-          maxPrice: maxPrice || 15000,
-        });
-        perSource[src] = result;
-        totals.found += result.found;
-        totals.new += result.new;
-        totals.updated += result.updated;
-        totals.scored += result.scored;
-      } catch (e: unknown) {
-        perSource[src] = { error: e instanceof Error ? e.message : String(e) };
-      }
+  const totals = { found: 0, new: 0, updated: 0 };
+  const perSource = await Promise.all(chosen.map(async (d) => {
+    try {
+      const r = await runScrapeJob({ source: d.name, ...opts });
+      totals.found += r.found; totals.new += r.new; totals.updated += r.updated;
+      return { source: d.name, label: d.label, ...r, error: null };
+    } catch (e) {
+      return { source: d.name, label: d.label, found: 0, new: 0, updated: 0, error: e instanceof Error ? e.message : 'Failed' };
     }
+  }));
 
-    if (source !== 'all') {
-      const only = perSource[source];
-      if (only && typeof only === 'object' && 'error' in only) {
-        throw new Error(String((only as { error: string }).error));
-      }
-      return NextResponse.json({ status: 'completed', ...(only as object) });
-    }
-
-    return NextResponse.json({ status: 'completed', ...totals, perSource });
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
-    const stack = error instanceof Error ? error.stack : undefined;
-    console.error('[/api/scrape] Error:', msg, stack);
-    return NextResponse.json({ error: msg, stack }, { status: 500 });
-  }
+  const scored = await rescoreAll();
+  const allFailed = perSource.every((s) => s.error);
+  return NextResponse.json(
+    { ...totals, scored, perSource, ...(allFailed ? { error: perSource.map((s) => `${s.label}: ${s.error}`).join('. ') } : {}) },
+    { status: allFailed ? 502 : 200 },
+  );
 }
 
 export async function GET() {
-  if (!dbReady) { await initDatabase(); dbReady = true; }
-  const db = getDb();
-  const logs = await db
-    .select()
-    .from(scrapeLogs)
-    .orderBy(desc(scrapeLogs.startedAt))
-    .limit(20);
-  return NextResponse.json(logs);
+  await initDatabase();
+  return NextResponse.json(await getDb().select().from(scrapeLogs).orderBy(desc(scrapeLogs.id)).limit(20));
 }

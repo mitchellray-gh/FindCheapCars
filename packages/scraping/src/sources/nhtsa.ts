@@ -20,6 +20,7 @@ export async function decodeVin(vin: string): Promise<NhtsaDecodedVin> {
     headers: {
       Accept: 'application/json',
     },
+    signal: AbortSignal.timeout(12000),
   });
 
   if (!response.ok) {
@@ -42,6 +43,7 @@ export async function decodeVin(vin: string): Promise<NhtsaDecodedVin> {
     displacementL: String(result.DisplacementL ?? ''),
     engineCylinders: String(result.EngineCylinders ?? ''),
     engineModel: String(result.EngineModel ?? ''),
+    turbo: /yes/i.test(String(result.Turbo ?? '')),
     fuelTypePrimary: String(result.FuelTypePrimary ?? ''),
     transmissionStyle: String(result.TransmissionStyle ?? ''),
     transmissionSpeeds: String(result.TransmissionSpeeds ?? ''),
@@ -82,6 +84,7 @@ export async function getRecalls(
     headers: {
       Accept: 'application/json',
     },
+    signal: AbortSignal.timeout(12000),
   });
 
   if (!response.ok) {
@@ -114,6 +117,7 @@ export function buildEngineFromVin(decoded: NhtsaDecodedVin): string | null {
   if (decoded.fuelTypePrimary && !/gasoline/i.test(decoded.fuelTypePrimary)) {
     parts.push(decoded.fuelTypePrimary.replace(/\s*\(.*?\)\s*/g, '').trim());
   }
+  if (decoded.turbo) parts.push('Turbo');
   let engine = parts.join(' ');
   const model = decoded.engineModel?.trim();
   if (engine && model) engine += ` (${model})`;
@@ -129,4 +133,31 @@ export function buildTransmissionFromVin(decoded: NhtsaDecodedVin): string | nul
   const speeds = decoded.transmissionSpeeds ? parseInt(decoded.transmissionSpeeds, 10) : NaN;
   if (!Number.isNaN(speeds) && speeds > 0) return `${speeds}-Speed ${style}`;
   return style;
+}
+
+export interface NhtsaComplaint {
+  id: string;
+  components: string[];
+  summary: string;
+  date: string;
+  crash: boolean;
+  fire: boolean;
+}
+
+/** Owner complaints filed with NHTSA (public record). */
+export async function getComplaints(make: string, model: string, modelYear: number): Promise<NhtsaComplaint[]> {
+  const params = new URLSearchParams({ make, model, modelYear: String(modelYear) });
+  const response = await fetch(`https://api.nhtsa.gov/complaints/complaintsByVehicle?${params}`, {
+    headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw new Error(`NHTSA complaints API returned ${response.status}`);
+  const data = (await response.json()) as { results?: Array<Record<string, unknown>> };
+  return (data.results ?? []).map((r) => ({
+    id: String(r.odiNumber ?? ''),
+    components: String(r.components ?? '').split(',').map((c) => c.trim()).filter(Boolean),
+    summary: String(r.summary ?? ''),
+    date: String(r.dateComplaintFiled ?? ''),
+    crash: r.crash === true,
+    fire: r.fire === true,
+  }));
 }

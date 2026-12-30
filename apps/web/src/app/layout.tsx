@@ -6,9 +6,9 @@ import './globals.css';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'AutoFind - Reliable Used Cars Under $15K',
+  title: 'AutoFind: cheap used cars worth buying',
   description:
-    'Find the best used cars under $15,000 with AI-powered scoring for reliability and value.',
+    'Find affordable used cars, with known engine problems, owner complaints and recalls checked for you.',
   keywords: 'used cars, car search, reliable cars, affordable cars, car scoring',
 };
 
@@ -44,24 +44,17 @@ export default function RootLayout({
                     AutoFind
                   </span>
                   <span className="hidden sm:block text-xs text-slate-400 -mt-0.5">
-                    Reliable Used Cars Under $15K
+                    Cheap cars worth buying
                   </span>
                 </div>
               </Link>
 
-              <div className="flex items-center gap-1">
-                <Link
-                  href="/"
-                  className="px-3 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
-                >
-                  Dashboard
-                </Link>
-                <a
-                  href="#how-it-works"
-                  className="px-3 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
-                >
-                  How It Works
-                </a>
+              <div className="flex items-center">
+                {[['/', 'Find'], ['/check', 'Check a car'], ['/saved', 'Saved']].map(([href, label]) => (
+                  <Link key={href} href={href} className="inline-flex items-center min-h-11 px-2 sm:px-3 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors whitespace-nowrap">
+                    {label}
+                  </Link>
+                ))}
               </div>
             </div>
           </div>

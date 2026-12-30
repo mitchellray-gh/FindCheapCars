@@ -16,12 +16,6 @@ export async function fetchListing(id: number) {
   return res.json();
 }
 
-export async function fetchStats() {
-  const res = await fetch('/api/stats');
-  if (!res.ok) throw new Error('Failed to fetch stats');
-  return res.json();
-}
-
 export async function fetchMakes() {
   const res = await fetch('/api/makes');
   if (!res.ok) throw new Error('Failed to fetch makes');
@@ -47,5 +41,26 @@ export async function triggerScrape(params: {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || 'Scrape failed');
+  return data;
+}
+
+export async function fetchSources(): Promise<Array<{ name: string; label: string; ready: boolean; reason: string | null }>> {
+  const res = await fetch('/api/sources');
+  if (!res.ok) throw new Error('Failed to fetch sources');
+  return res.json();
+}
+
+export async function fetchComplaints(v: { make: string; model: string; year: number }) {
+  const res = await fetch(`/api/complaints?${new URLSearchParams({ make: v.make, model: v.model, year: String(v.year) })}`);
+  if (!res.ok) throw new Error('NHTSA is not responding');
+  return res.json();
+}
+
+export async function fetchReliability(params: Record<string, string | number | null | undefined>) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, String(v)); });
+  const res = await fetch(`/api/reliability?${qs}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || 'Could not load the reliability report.');
   return data;
 }

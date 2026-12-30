@@ -1,5 +1,7 @@
 import { drizzle } from 'drizzle-orm/libsql';
 import { createClient, type Client } from '@libsql/client';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import * as schema from './schema';
 import { ensureSchema, seedReferenceData } from './bootstrap';
 
@@ -20,6 +22,10 @@ function resolveUrl(): { url: string; authToken?: string } {
     : `${process.cwd()}/data/autofind.db`;
   // libSQL file URLs use forward slashes even on Windows.
   const normalized = rawPath.replace(/\\/g, '/');
+  if (process.env.VERCEL) {
+    throw new Error('TURSO_DATABASE_URL is not set. Add it and TURSO_AUTH_TOKEN in the Vercel project settings.');
+  }
+  mkdirSync(dirname(normalized), { recursive: true });
   return { url: `file:${normalized}` };
 }
 
@@ -30,11 +36,15 @@ export async function initDatabase() {
   _initPromise = (async () => {
     const { url, authToken } = resolveUrl();
     _client = createClient({ url, authToken });
-    _db = drizzle(_client, { schema });
+    const db = drizzle(_client, { schema });
     await ensureSchema(_client);
-    await seedReferenceData(_db);
-    return _db;
-  })();
+    await seedReferenceData(db);
+    _db = db;
+    return db;
+  })().catch((err) => {
+    _initPromise = null; // let the next request retry
+    throw err;
+  });
 
   return _initPromise;
 }

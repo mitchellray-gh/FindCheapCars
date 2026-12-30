@@ -106,6 +106,7 @@ export const carScores = sqliteTable('car_scores', {
   compositeScore: real('composite_score').notNull(),
   tier: text('tier'),
   scoreBreakdown: text('score_breakdown'), // JSON string
+  issueLevel: text('issue_level'), // serious | moderate | check | none
   scoredAt: text('scored_at').default('(datetime(\'now\'))'),
 }, (t) => [
   index('scores_composite').on(t.compositeScore),
@@ -125,4 +126,11 @@ export const scrapeLogs = sqliteTable('scrape_logs', {
   durationMs: integer('duration_ms'),
   startedAt: text('started_at').default('(datetime(\'now\'))'),
   completedAt: text('completed_at'),
+});
+
+// ── NHTSA cache ──────────────────────────────────────────
+export const nhtsaCache = sqliteTable('nhtsa_cache', {
+  key: text('key').primaryKey(),
+  data: text('data').notNull(), // JSON string
+  fetchedAt: integer('fetched_at').notNull(), // epoch ms
 });
